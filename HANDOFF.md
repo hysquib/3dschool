@@ -34,6 +34,13 @@
 | FBX 通用模型 | `output/zhangbei_yizhong_summer.fbx` | **29 MB**（已嵌入贴图，适配 D5 / UE / Unity / 3ds Max） |
 | 12 视角预览图集 | `renders/Cam_01..04.png` + `renders/qa/Cam_05..12.png` | `Cam_01`–`Cam_04` 为 `1600×900 @ 48 samples` 全高清成图；`Cam_05`–`Cam_12` 为 `800×450 @ 16 samples` 质检成品图 |
 
+**直链下载（`models-v2.0` 分支 & Release 汇总页）**：
+- Release 汇总页：https://github.com/hysquib/3dschool/releases/tag/v2.0-summer-3d
+- `zhangbei_yizhong_summer.blend`（30 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer.blend
+- `zhangbei_yizhong_summer.glb`（45 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer.glb
+- `zhangbei_yizhong_summer.fbx`（29 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer.fbx
+- `zhangbei_yizhong_summer_previews_12views.zip`（17 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer_previews_12views.zip
+
 > **渲染暂停说明**：全部 12 个视角均已完成 `800×450` Cycles 质检与 4 项修复复查；为响应用户“先交付文件检查、开新对话投喂航拍图继续处理”的指令，高清 `1600×900` 批量渲染在完成 `Cam_01`–`Cam_04` 后已主动暂停，剩余 `Cam_05`–`Cam_12` 的高清成图待下一对话按航拍图精修完毕后统一渲染出全套 12 张 `1600×900`。
 
 ### 2.2 用户已提需求与 10 项结构修正落实情况
@@ -167,3 +174,6 @@ blender --background --python-exit-code 1 /home/antigravity/hysquib/3dschool/out
    - 两个实体若在相同坐标系面上共面（哪怕只是端头横梁与柱面贴齐），Cycles 会渲染成纯黑噪点块。新增道路、广场、花坛、挑檐与框架交接处务必预留 `0.005–0.04 m` 错层或将横梁/边框内缩在主柱之内。
 4. **中文与字库路径**：
    - `generate_textures.py` 依赖系统安装的中文字体 `/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc` 与 `NotoSansCJK-Bold.ttc`。
+5. **GitHub 大文件交付方式（重要）**：
+   - 当前云端环境中 `uploads.github.com`（用于 Release 二进制附件上传）未注入凭据交换，直接携带文件调用 `gh release create` 会报 `HTTP 401: Bad credentials`；同时 `attach_project_resource` 存在单文件 `8 MB`（`8,388,608 bytes`）上限。
+   - 而 `github.com`（`git push`）与 `api.github.com`（纯 API 发布 Release）均正常授权。因此对于 `< 50 MB` 的成品 `.blend`/`.glb`/`.fbx` 与图集包，**标准做法是将文件推送至独立孤儿分支（如 `models-v2.0`）提供永久 raw 直链，并用不带二进制附件参数的 `gh release create` 在 Release 说明中汇总一键下载链接**。
