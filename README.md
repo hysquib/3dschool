@@ -1,17 +1,57 @@
-# 张北县第一中学 · 3D 校园外景
+# 张北县第一中学（新校区）盛夏高精度 3D 校园模型
 
-基于张北县第一中学（张北一中新校区）卫星地图布局与校园实景照片构建的交互式 Three.js 三维外景网页应用。
+> 基于 Blender 4.0.2（`bpy` + Cycles/EEVEE）程序化构建的 **张北县第一中学（新校区）盛夏写实外景 3D 模型**，面向电脑端本地打开、漫游预览与实时光照渲染。
 
-## 功能特性
-- 实景比例还原：西大门（张北第一中学石碑、水景渠、L 形玻璃长廊）、南大门及国旗广场、钟楼塔、2×2 五层教学楼群（含崇慧楼）、办公实验楼（测地线天文观测穹顶）、报告厅、图书艺术综合楼（卓行楼）、学生宿舍、餐厅、体育馆、思源湖（四柱石亭与黄红护坡山丘）、400 米标准田径场及十跨白色膜结构看台、6 片室外篮球场。
-- 多模式漫游：支持「轨道鸟瞰」与「角色漫游」（第三人称可控学生角色，`WASD` 行走、`Shift` 奔跑、`Space` 跳跃、滚轮拉近切换第一人称视角）。
-- 四时段光影：清晨、正午、黄昏、夜景（含教室亮灯、路灯、球场灯塔与星空）。
-- 交互导出：支持点击建筑查看详情、校园平面小地图传送、单文件独立 HTML 打包。
+---
 
-## 本地开发与构建
+## 一、成品下载与交付说明
 
-```bash
-npm install
-npm run dev    # 启动本地开发服务器
-npm run build  # 构建单文件产物至 dist/index.html
-```
+请在 GitHub Releases 查看并下载最新 **`v2.0-summer-3d`** 发行版压缩包与三维模型文件：
+
+- `zhangbei_yizhong_summer.blend`（**30 MB**）：Blender 4.0 原生工程文件，**已内嵌打包全部 51 张贴图与 12 个预设机位**，可直接在电脑自由调整太阳与天空时段进行实时渲染。
+- `zhangbei_yizhong_summer.glb`（**45 MB**）：自包含 glTF 2.0 模型（496 节点、105 材质、51 贴图、12 相机），支持 Windows 3D 查看器、macOS 与在线 3D 预览直接打开。
+- `zhangbei_yizhong_summer.fbx`（**29 MB**）：内嵌贴图的通用工业 FBX 模型，适配 D5 渲染器、Unreal Engine、Unity、3ds Max 等引擎。
+- `zhangbei_yizhong_summer_previews_12views.zip`：12 个视角的夏季 Cycles 渲染预览包（其中 `Cam_01`–`Cam_04` 为 `1600×900 @ 48 samples` 全高清成图，`Cam_05`–`Cam_12` 为 `800×450 @ 16 samples` 质检成品图）。
+
+> 👉 如需查看工程架构、坐标速查表及后续根据航拍图继续精修的完整规划，请参阅仓库根目录下的 **[HANDOFF.md](./HANDOFF.md)**。
+
+---
+
+## 二、电脑端打开与实时多时段渲染指南
+
+1. **Blender 4.0+（推荐，可自由调节时段光影）**
+   - 直接打开 `zhangbei_yizhong_summer.blend`。
+   - 右上角切换着色模式至 **Material Preview** 或 **Rendered（将渲染引擎切换为 `EEVEE` 即可在普通显卡电脑上实时流畅漫游）**。
+   - 在大纲中调整 `Summer_Sun` 方向角度，或在世界着色器（World）中调整 Nishita 天空太阳高度/方位角，即可实时预览清晨、正午、黄昏等任意时段效果。
+2. **Windows 3D 查看器 / 网页预览**
+   - 双击 `zhangbei_yizhong_summer.glb` 即可 360° 自由查看与切换预设视角。
+3. **D5 渲染器 / Unreal / Unity**
+   - 导入 `zhangbei_yizhong_summer.fbx` 即可自动带出完整贴图材质。
+
+---
+
+## 三、自定义修改与本地重建
+
+- **修改钟楼三面刻字**：编辑 [`blender/config.py`](./blender/config.py) 中的 `CLOCK_TOWER_INSCRIPTIONS` 字典（默认南面 `腾飞的一中`、西面 `开拓的一中`、**东面暂定 `卓越的一中`**、北面无字）。
+- **重新生成贴图与构建 3D 模型**（Ubuntu 24.04 + Blender 4.0.2 + Pillow + NumPy）：
+  ```bash
+  python3 blender/generate_textures.py
+  blender --background --python-exit-code 1 --python blender/build_campus.py
+  ```
+- **渲染多视角图片**：
+  ```bash
+  # 快速质检 (800x450)
+  blender --background --python-exit-code 1 output/zhangbei_yizhong_summer.blend --python blender/render_views.py -- --qa --cams Cam_01 Cam_02
+  # 全高清成图 (1600x900)
+  blender --background --python-exit-code 1 output/zhangbei_yizhong_summer.blend --python blender/render_views.py -- --final --cams Cam_01
+  ```
+
+---
+
+## 四、目录结构
+
+- `blender/` — Blender 程序化建模、贴图生成（51 张 PNG）、材质库与 Cycles 渲染脚本
+- `renders/` — `1600×900` 高清渲染成图（`renders/qa/` 为快速质检缓存目录，已配置 gitignore）
+- `output/` — 导出生成的 `.blend` / `.glb` / `.fbx` 模型文件目录（大文件托管于 GitHub Release，不入库）
+- `HANDOFF.md` — 跨对话交接文档（概况、10 项已核实修复清单、坐标映射与下一阶段航拍精修计划）
+- `src/` — 早期 Three.js 网页原型代码（保留存档）
