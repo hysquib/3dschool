@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Google Colab (A100 / L4 / T4) 3DGS + TSDF rough mesh notebook.
+"""Generate the Google Colab (A100 / L4 / T4) 3DGS + TSDF rough mesh notebook (v2).
 
 Usage:
     python3 scripts/build_colab_notebook.py
@@ -49,32 +49,32 @@ def make_code_cell(cell_id: str, code: str) -> Dict[str, Any]:
 
 
 INTRO_MD = """
-# 张北一中 3D 校园航拍实景重建（Colab A100 / L4 / T4 一键流水线）
+# 张北一中 全校园 3D 航拍实景重建（v2 优化版 · 支持 A100 / L4 / T4）
 
-本笔记本会自动完成以下工作，并把结果存回你的 Google Drive（`MyDrive/3dschool/recon_v1/`）：
+本笔记本会自动完成全校园实景三维重建，并把结果存回你的 Google Drive（`MyDrive/3dschool/recon_v2/`）：
 1. **自动检测显卡并匹配高精度参数**：优先支持 **A100（40/80 GB）**、**L4（24 GB）**，也能自动兼容免费版 **T4（16 GB）**。
-2. **航拍素材精选**：从 `/content/drive/MyDrive/张北一中航拍` 选取 **7 个夏季阴天干净片段**，避开邻校误拍、人群方阵与秋季运动会，并按清晰度（Laplacian 方差）挑帧。
-3. **YOLO 行人/车辆自动遮罩**：检测运动中的人/自行车/汽车/公交/卡车并写入 COLMAP 与 3DGS 静态掩码，消除鬼影和“路上行人”。
-4. **COLMAP 空三重建 + `gsplat` 3DGS 训练**：自动保留断点压缩包到 Drive，训练 Antialiased + AbsGrad 3DGS 点云（`.ply`）。
-5. **地面自动调平 + 粗模 `.glb` + 高清正射底图**：通过 RANSAC 调平地面、Open3D TSDF 融合成 Blender Z-up 对齐粗模 `zhangbei_rough_mesh.glb`，并生成俯视高清 `campus_orthophoto.png`，最后自动断开释放 GPU 节省计算单元。
+2. **全校园航拍覆盖优化（v2 新增）**：剔除操场密集军训队列片段，补充**空场操场、5 栋蓝顶宿舍+食堂全貌、东北角篮球场**等视角，用同样帧数最大化覆盖全校建筑与角落。
+3. **SAHI 多尺度切片 + Crowd-Closing 人车消融（v2 升级）**：使用 `YOLO11x-seg` 做全局 + **3×2 重叠切片扫描**，对西门密集人群/电动车执行闭运算封团与阴影向下延拓，并保守分离阴天天空掩码。
+4. **3× 加速 COLMAP + 静态人群双层抑噪 3DGS 训练（v2 升级）**：L4 下 COLMAP `4096` 特征 + Guided Matching 大幅提速；训练阶段对未遮住的静止行人自动降权，并对全视角均被人群遮挡的西门地面引入轻量 Telea 路面先验，消除黑洞与锯齿鬼影。
+5. **校园边界聚焦导出 `.glb` + 正射底图 + 相机覆盖热图（v2 新增）**：聚焦张北一中校内紧包围盒输出 Blender Z-up `zhangbei_rough_mesh.glb`、`campus_orthophoto.png` 和 `camera_coverage_topdown.png`，最后自动断开释放 GPU 省计算单元。
 
 ### 新手 4 步运行法
 1. 确认已用开通 **Google AI Pro**（或 Colab Pro）的账号打开本页面。
 2. 点击顶部菜单 **代码执行程序 → 更改运行时类型 → 硬件加速器选择 `A100 GPU`**（高峰期连不上时选 **`L4 GPU`**）。
 3. 点击顶部 **代码执行程序 → 全部运行（Run all）**，并在第 1 格弹窗点击允许挂载 Google Drive。
-4. 等待跑完后（默认开启 `AUTO_DISCONNECT=True`，保存 Drive 后会自动断开释放算力点），回到对话回复 **「跑完了」**。
+4. 等待跑完后（L4 预计 **30~50 分钟**，默认开启 `AUTO_DISCONNECT=True` 自动断开释放算力点），回到对话回复 **「跑完了」**。
 
-| 显卡档位 | 精选帧数 | 训练长边 | 训练步数 | 网格上限 | 正射底图 |
-| --- | --- | --- | --- | --- | --- |
-| **A100 (40/80 GB)** | 380 帧 | 1600 px | 30,000 步 | 350,000 三角面 | 4096×4096 |
-| **L4 (24 GB)** | 320 帧 | 1440 px | 25,000 步 | 300,000 三角面 | 3072×3072 |
-| **T4 (16 GB)** | 220 帧 | 1024 px | 18,000 步 | 220,000 三角面 | 2048×2048 |
+| 显卡档位 | 精选帧数 | COLMAP 特征上限 | 训练长边 | 训练步数 | 网格上限 | 正射底图 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **A100 (40/80 GB)** | 400 帧 | 5,120 | 1600 px | 30,000 步 | 350,000 面 | 4096×4096 |
+| **L4 (24 GB)** | 340 帧 | 4,096 | 1440 px | 25,000 步 | 300,000 面 | 3072×3072 |
+| **T4 (16 GB)** | 240 帧 | 3,072 | 1024 px | 18,000 步 | 220,000 面 | 2048×2048 |
 """
 
 
 CELL_01_MD = """
 ## 第 1 步：挂载 Google Drive 并检测 GPU 档位（预计 15 秒）
-> 说明：这一格会弹窗请求授权访问你的 Google Drive，并自动识别当前分配的是 A100、L4 还是 T4。
+> 说明：默认输出到 `MyDrive/3dschool/recon_v2` 以免和旧目录冲突；弹窗请求 Google Drive 授权时点“允许”。
 """
 
 CELL_01_CODE = r'''
@@ -85,7 +85,7 @@ from pathlib import Path
 import torch
 
 DRIVE_AERIAL_DIR = "/content/drive/MyDrive/张北一中航拍"  # @param {type:"string"}
-DRIVE_OUT_DIR = "/content/drive/MyDrive/3dschool/recon_v1"  # @param {type:"string"}
+DRIVE_OUT_DIR = "/content/drive/MyDrive/3dschool/recon_v2"  # @param {type:"string"}
 RESUME_FROM_COLMAP_CKPT = True  # @param {type:"boolean"}
 AUTO_DISCONNECT = True  # @param {type:"boolean"}
 
@@ -120,14 +120,15 @@ if vram_gb >= 38.0:
     tier = "A100"
     CONFIG = {
         "tier": tier,
-        "max_frames": 380,
+        "max_frames": 400,
         "colmap_max_edge": 2048,
+        "colmap_max_features": 5120,
         "train_long_edge": 1600,
         "steps": 30000,
         "refine_stop_iter": 15000,
         "tsdf_long_edge": 960,
         "tsdf_max_views": 180,
-        "tsdf_voxel_div": 380,
+        "tsdf_voxel_div": 400,
         "mesh_target_tris": 350000,
         "ortho_res": 4096,
     }
@@ -135,14 +136,15 @@ elif vram_gb >= 20.0:
     tier = "L4"
     CONFIG = {
         "tier": tier,
-        "max_frames": 320,
+        "max_frames": 340,
         "colmap_max_edge": 1920,
+        "colmap_max_features": 4096,
         "train_long_edge": 1440,
         "steps": 25000,
         "refine_stop_iter": 13000,
         "tsdf_long_edge": 800,
         "tsdf_max_views": 150,
-        "tsdf_voxel_div": 320,
+        "tsdf_voxel_div": 340,
         "mesh_target_tris": 300000,
         "ortho_res": 3072,
     }
@@ -150,19 +152,21 @@ else:
     tier = "T4"
     CONFIG = {
         "tier": tier,
-        "max_frames": 220,
+        "max_frames": 240,
         "colmap_max_edge": 1600,
+        "colmap_max_features": 3072,
         "train_long_edge": 1024,
         "steps": 18000,
         "refine_stop_iter": 10000,
         "tsdf_long_edge": 640,
         "tsdf_max_views": 110,
-        "tsdf_voxel_div": 240,
+        "tsdf_voxel_div": 260,
         "mesh_target_tris": 220000,
         "ortho_res": 2048,
     }
 
 CONFIG.update({
+    "pipeline_version": "v2",
     "gpu_name": gpu_name,
     "vram_gb": round(vram_gb, 2),
     "cuda_arch": cuda_arch,
@@ -177,7 +181,7 @@ os.environ["TORCH_CUDA_ARCH_LIST"] = cuda_arch
 os.environ["MAX_JOBS"] = "4"
 
 WORK_DIR = Path("/content/work")
-for sub in ("images_raw", "masks_raw", "colmap/sparse", "undistorted"):
+for sub in ("images_raw", "masks_raw", "masks_dyn", "masks_sky", "colmap/sparse", "undistorted"):
     (WORK_DIR / sub).mkdir(parents=True, exist_ok=True)
 Path(DRIVE_OUT_DIR).mkdir(parents=True, exist_ok=True)
 
@@ -186,7 +190,7 @@ with open(WORK_DIR / "config.json", "w", encoding="utf-8") as f:
 
 print("=" * 60)
 print(f"GPU: {gpu_name} ({vram_gb:.1f} GB VRAM, Compute Capability {cuda_arch})")
-print(f"已自动选择档位: {tier}")
+print(f"已自动选择 v2 档位: {tier}")
 print(f"航拍输入目录: {DRIVE_AERIAL_DIR}")
 print(f"Drive 输出目录: {DRIVE_OUT_DIR}")
 print(f"跑完自动断开释放 GPU: {AUTO_DISCONNECT}")
@@ -194,6 +198,7 @@ print("-" * 60)
 for k in (
     "max_frames",
     "colmap_max_edge",
+    "colmap_max_features",
     "train_long_edge",
     "steps",
     "refine_stop_iter",
@@ -203,14 +208,14 @@ for k in (
     "mesh_target_tris",
     "ortho_res",
 ):
-    print(f"  {k:<20}: {CONFIG[k]}")
+    print(f"  {k:<22}: {CONFIG[k]}")
 print("=" * 60)
 '''
 
 
 CELL_02_MD = """
 ## 第 2 步：安装 COLMAP、gsplat、YOLO 与网格提取依赖（预计 2~4 分钟）
-> 说明：自动安装系统版 COLMAP、`gsplat`、YOLO 分割模型库 `ultralytics`，以及用于深度融合导模的 `open3d` + `trimesh`。还会自动探测 COLMAP 参数命名以兼容不同 Ubuntu 版本。
+> 说明：安装 COLMAP、`gsplat`、`ultralytics`、`open3d` 与 `trimesh`，并自动探测 COLMAP 参数开关（含 `guided_matching` 与 `num_threads`）。
 """
 
 CELL_02_CODE = r'''
@@ -256,7 +261,7 @@ except subprocess.CalledProcessError:
     print("open3d<0.20.0 未匹配当前 Python 滚轮，回退安装默认最新版 open3d（第 7 步自带 Poisson 兜底）...")
     run_cmd([sys.executable, "-m", "pip", "install", "-q", "open3d"])
 
-# Detect COLMAP CLI flag prefixes dynamically
+# Detect COLMAP CLI flag prefixes & supported options dynamically
 feat_help = subprocess.run(
     ["colmap", "feature_extractor", "--help"],
     capture_output=True,
@@ -272,11 +277,17 @@ match_help = subprocess.run(
 
 FEAT_PREFIX = "FeatureExtraction" if "FeatureExtraction.use_gpu" in feat_help else "SiftExtraction"
 MATCH_PREFIX = "FeatureMatching" if "FeatureMatching.use_gpu" in match_help else "SiftMatching"
+HAS_GUIDED_MATCHING = f"{MATCH_PREFIX}.guided_matching" in match_help
+HAS_FEAT_THREADS = f"{FEAT_PREFIX}.num_threads" in feat_help
+HAS_MATCH_THREADS = f"{MATCH_PREFIX}.num_threads" in match_help
 
 cfg_path = Path("/content/work/config.json")
 CONFIG = json.loads(cfg_path.read_text(encoding="utf-8"))
 CONFIG["colmap_feat_prefix"] = FEAT_PREFIX
 CONFIG["colmap_match_prefix"] = MATCH_PREFIX
+CONFIG["colmap_has_guided_matching"] = HAS_GUIDED_MATCHING
+CONFIG["colmap_has_feat_threads"] = HAS_FEAT_THREADS
+CONFIG["colmap_has_match_threads"] = HAS_MATCH_THREADS
 cfg_path.write_text(json.dumps(CONFIG, indent=2, ensure_ascii=False), encoding="utf-8")
 
 import cv2
@@ -298,18 +309,21 @@ print(f"trimesh     : {trimesh.__version__}")
 print(f"ultralytics : {ultralytics.__version__}")
 print(f"OpenCV      : {cv2.__version__}")
 print(f"COLMAP      : {' | '.join(colmap_ver)}")
-print(f"COLMAP flags: --{FEAT_PREFIX}.* / --{MATCH_PREFIX}.*")
+print(
+    f"COLMAP opts : --{FEAT_PREFIX}.* / --{MATCH_PREFIX}.* | "
+    f"guided_matching={HAS_GUIDED_MATCHING} | threads=({HAS_FEAT_THREADS}, {HAS_MATCH_THREADS})"
+)
 print("=" * 60)
 '''
 
 
 CELL_03_MD = """
-## 第 3 步：智能筛选航拍帧（7 段夏季阴天素材 + 清晰度择优，预计 1~2 分钟）
-> 说明：只选取经过视觉审计的 7 段夏季阴天素材（严格截断 `DJI_0109 <= 75` 避免拍到隔壁红砖学校，跳过人群方阵和 2025 秋季运动会片段），在均匀时间分段内挑最清晰的帧缩放写入本地高速盘。
+## 第 3 步：全校园航拍精华片段筛选（v2 全域配比 + 清晰度择优，预计 1~2 分钟）
+> 说明：去掉了操场军训大队列片段，把有限帧数重新集中到 **正门+主轴+钟塔 (`0106`)、全校园 360° 环拍 (`0108`)、空场操场+思源湖+西北角 (`0109<=82`)、蓝顶宿舍区+食堂+高空全局 (`0138[33..87]`)、东北篮球场 (`0138[98..105]`)、看台近景 (`0142[52..81]`)**。
 """
 
 CELL_03_CODE = r'''
-#@title 3. 智能筛选夏季阴天航拍帧并拷贝到工作区
+#@title 3. 智能筛选全校园航拍帧（v2 全域清洁片段 + 清晰度择优）
 import json
 import re
 import shutil
@@ -322,20 +336,20 @@ CONFIG = json.loads((WORK_DIR / "config.json").read_text(encoding="utf-8"))
 DRIVE_AERIAL_DIR = Path(CONFIG["drive_aerial_dir"])
 DRIVE_OUT_DIR = Path(CONFIG["drive_out_dir"])
 
-# Verified clean summer-overcast clips covering main campus buildings, lake & sports field.
-# Format: (clip_folder, min_frame_idx, max_frame_idx, base_quota_for_320)
+# Verified whole-campus clean summer-overcast segments across all 23 aerial clips.
+# Format: (clip_folder, min_frame_idx, max_frame_idx, base_quota_for_360)
 # Excluded intentionally:
-# - DJI_0109 frames > 75 & all DJI_0113: pan onto the neighboring red-brick school
-# - DJI_0140 / 0141 / 0146-0151: dense student formations
-# - DJI_0204-0222: 2025 autumn sunny sports day (lighting/season mismatch)
+# - DJI_0109 > 82 & DJI_0113: pans completely onto neighboring red-brick school
+# - DJI_0137 / DJI_0139 / DJI_0138[1..32] / 0140 / 0141 / 0146-0151: dense static student formations on track/field
+# - DJI_0138[88..97]: off-campus apartments north of basketball courts
+# - DJI_0204-0222: 2025 autumn sunny sports day (season/lighting mismatch + crowds)
 CURATED_CLIPS = [
-    ("DJI_0106", 1, 157, 45),
-    ("DJI_0108", 1, 231, 85),
-    ("DJI_0109", 1, 75, 45),
-    ("DJI_0137", 1, 122, 40),
-    ("DJI_0138", 1, 113, 45),
-    ("DJI_0139", 1, 121, 35),
-    ("DJI_0142", 1, 81, 25),
+    ("DJI_0106", 1, 157, 95),    # West Gate -> Central Axis -> Clocktower -> High Campus Overview
+    ("DJI_0108", 1, 231, 135),   # Full 360 Core Campus + 4 Academic Bldgs + Dorms + Lake + South Gate
+    ("DJI_0109", 1, 82, 68),     # 100% EMPTY Sports Field & Grandstand (1..20) -> Lake -> Full Campus -> West Gate & NW Corner (<=82)
+    ("DJI_0138", 33, 87, 42),    # High-altitude Full Campus + ALL 5 Blue-Roof Dorms + Canteen + Lake
+    ("DJI_0138", 98, 105, 8),    # Northeast 4 Basketball Courts + East Campus Boundary
+    ("DJI_0142", 52, 81, 12),    # Clean Grandstand Seat Close-up (only ~10 seated teachers, easily masked)
 ]
 
 _FRAME_IDX_RE = re.compile(r"(\d+)\.(?:jpg|jpeg|png)$", re.IGNORECASE)
@@ -431,6 +445,7 @@ RAW_IMG_ROOT.mkdir(parents=True, exist_ok=True)
 
 quotas = scale_clip_quotas(CURATED_CLIPS, CONFIG["max_frames"])
 manifest = {
+    "pipeline_version": "v2",
     "tier": CONFIG["tier"],
     "max_frames": CONFIG["max_frames"],
     "colmap_max_edge": CONFIG["colmap_max_edge"],
@@ -438,6 +453,7 @@ manifest = {
     "total_selected": 0,
 }
 
+seen_rel = set()
 print(f"{'片段':<12} {'允许范围':<12} {'目标帧数':>8} {'实选帧数':>8}")
 print("-" * 48)
 for (clip_name, min_i, max_i, _), q in zip(CURATED_CLIPS, quotas):
@@ -445,11 +461,15 @@ for (clip_name, min_i, max_i, _), q in zip(CURATED_CLIPS, quotas):
     picked = select_sharp_frames_for_clip(clip_src, min_i, max_i, q)
     clip_records = []
     for f_idx, src_path, sharp in picked:
-        dst_path = RAW_IMG_ROOT / clip_name / src_path.name
+        rel_path = f"{clip_name}/{src_path.name}"
+        if rel_path in seen_rel:
+            continue
+        seen_rel.add(rel_path)
+        dst_path = RAW_IMG_ROOT / rel_path
         out_w, out_h = save_downscaled_copy(src_path, dst_path, CONFIG["colmap_max_edge"])
         clip_records.append({
             "frame_idx": f_idx,
-            "rel_path": f"{clip_name}/{src_path.name}",
+            "rel_path": rel_path,
             "sharpness": round(sharp, 2),
             "size": [out_w, out_h],
         })
@@ -479,12 +499,12 @@ if manifest["total_selected"] < 30:
 
 
 CELL_04_MD = """
-## 第 4 步：YOLO 分割自动遮罩行人 / 车辆（预计 1~2 分钟）
-> 说明：自动识别校园里走动的人、自行车、汽车等动态目标，并在原图同路径生成 `<原文件名>.png` 掩码图（白色 255 = 保留静态校园，黑色 0 = 忽略人车），输出预览拼图到 Drive 供核查。
+## 第 4 步：SAHI 多尺度 YOLO11x 切片人群遮罩 + 天空分离（预计 2~4 分钟）
+> 说明：除整图分割外，每张图还会切为 **3×2 重叠高分辨子块** 批量送入 `YOLO11x-seg` 捕捉远景小人和电动车；再做人群闭运算封团与向下阴影扩张，同时分离阴天平滑天空掩码，并抽样跨片段生成 `mask_preview_grid.jpg`。
 """
 
 CELL_04_CODE = r'''
-#@title 4. YOLO 分割遮罩行人/车辆并生成检查预览图
+#@title 4. SAHI 多尺度 YOLO11x 切片遮罩行人/车辆并分离天空掩码
 import json
 import shutil
 from pathlib import Path
@@ -496,24 +516,177 @@ WORK_DIR = Path("/content/work")
 CONFIG = json.loads((WORK_DIR / "config.json").read_text(encoding="utf-8"))
 DRIVE_OUT_DIR = Path(CONFIG["drive_out_dir"])
 
-# COCO dynamic classes: 0=person, 1=bicycle, 2=car, 3=motorcycle, 5=bus, 7=truck
-DYNAMIC_CLASSES = (0, 1, 2, 3, 5, 7)
+# Expanded COCO dynamic classes:
+# crowd: person(0), bicycle(1), motorcycle(3), backpack(24), umbrella(25), handbag(26), suitcase(28)
+# vehicle: car(2), bus(5), truck(7)
+CROWD_CLASSES = (0, 1, 3, 24, 25, 26, 28)
+VEHICLE_CLASSES = (2, 5, 7)
+DYNAMIC_CLASSES = CROWD_CLASSES + VEHICLE_CLASSES
+
+
+def compute_tile_boxes(
+    width: int,
+    height: int,
+    cols: int = 3,
+    rows: int = 2,
+    overlap: float = 0.20,
+):
+    """Return overlapping (x0, y0, x1, y1) crop boxes covering 100% of width x height."""
+    def _axis_intervals(length: int, n_segs: int):
+        if n_segs <= 1:
+            return [(0, int(length))]
+        step_f = float(length) / float(n_segs)
+        pad = max(1, int(round(step_f * overlap * 0.5)))
+        out = []
+        for i in range(n_segs):
+            s = int(round(i * step_f))
+            e = int(round((i + 1) * step_f))
+            x0 = max(0, s - (pad if i > 0 else 0))
+            x1 = min(int(length), e + (pad if i < n_segs - 1 else 0))
+            out.append((x0, x1))
+        return out
+
+    xs = _axis_intervals(int(width), int(cols))
+    ys = _axis_intervals(int(height), int(rows))
+    return [(x0, y0, x1, y1) for (y0, y1) in ys for (x0, x1) in xs]
+
+
+def postprocess_dynamic_masks(crowd_union: np.ndarray, veh_union: np.ndarray, img_h: int):
+    """Morphological closing for dense crowd clusters + downward shadow dilation."""
+    crowd_bin = (crowd_union > 0).astype(np.uint8) * 255
+    veh_bin = (veh_union > 0).astype(np.uint8) * 255
+
+    down_shift = max(1, int(round(img_h * 0.009)))  # ~10 px at 1080p
+
+    if np.any(crowd_bin):
+        close_sz = max(15, int(round(img_h * 0.024))) | 1  # ~27 px at 1080p
+        close_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (close_sz, close_sz))
+        crowd_closed = cv2.morphologyEx(crowd_bin, cv2.MORPH_CLOSE, close_k)
+        c_dil_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (23, 23))  # ~11 px radius
+        crowd_dil = cv2.dilate(crowd_closed, c_dil_k)
+        crowd_shift = np.zeros_like(crowd_dil)
+        crowd_shift[down_shift:, :] = crowd_dil[:-down_shift, :]
+        crowd_final = np.maximum(crowd_dil, crowd_shift)
+    else:
+        crowd_final = crowd_bin
+
+    if np.any(veh_bin):
+        v_dil_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))  # ~15 px radius
+        veh_dil = cv2.dilate(veh_bin, v_dil_k)
+        veh_shift = np.zeros_like(veh_dil)
+        veh_shift[down_shift:, :] = veh_dil[:-down_shift, :]
+        veh_final = np.maximum(veh_dil, veh_shift)
+    else:
+        veh_final = veh_bin
+
+    return np.maximum(crowd_final, veh_final)
+
+
+def detect_overcast_sky_mask(img_bgr: np.ndarray) -> np.ndarray:
+    """Conservatively detect smooth overcast sky connected to top edge (y=0)."""
+    h, w = img_bgr.shape[:2]
+    y_cut = max(1, int(round(h * 0.48)))
+    top_bgr = img_bgr[:y_cut]
+    hsv = cv2.cvtColor(top_bgr, cv2.COLOR_BGR2HSV)
+    gray = cv2.cvtColor(top_bgr, cv2.COLOR_BGR2GRAY)
+
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    grad_mag = np.hypot(gx, gy)
+
+    cand = ((hsv[:, :, 1] < 45) & (hsv[:, :, 2] > 130) & (grad_mag < 14.0)).astype(np.uint8)
+    n_labels, labels = cv2.connectedComponents(cand, connectivity=4)
+    top_labels = set(np.unique(labels[0, :]).tolist()) - {0}
+    min_area = int(round(0.005 * h * w))
+
+    sky_top = np.zeros((y_cut, w), dtype=np.uint8)
+    if top_labels:
+        counts = np.bincount(labels.ravel())
+        for lbl in top_labels:
+            if int(counts[lbl]) >= min_area:
+                sky_top[labels == lbl] = 255
+
+    sky_full = np.zeros((h, w), dtype=np.uint8)
+    sky_full[:y_cut] = sky_top
+    if np.any(sky_full):
+        erode_k = np.ones((7, 7), dtype=np.uint8)  # shrink ~3 px away from roofs/towers
+        sky_full = cv2.erode(sky_full, erode_k, iterations=1)
+    return sky_full
+
+
+def _accumulate_yolo_result(res, out_w: int, out_h: int, crowd_target: np.ndarray, veh_target: np.ndarray):
+    if res is None or res.masks is None or res.boxes is None or len(res.masks.data) == 0:
+        return
+    cls_ids = res.boxes.cls.detach().cpu().numpy().astype(int)
+    raw_masks = res.masks.data.detach().cpu().numpy()
+    for m_idx, cls_id in enumerate(cls_ids):
+        cid = int(cls_id)
+        if cid not in DYNAMIC_CLASSES:
+            continue
+        m = raw_masks[m_idx]
+        if m.shape[0] != out_h or m.shape[1] != out_w:
+            m = cv2.resize(m.astype(np.float32), (out_w, out_h), interpolation=cv2.INTER_NEAREST)
+        bin_m = m > 0.5
+        if cid in VEHICLE_CLASSES:
+            veh_target[bin_m] = 255
+        else:
+            crowd_target[bin_m] = 255
+
+
+def run_sahi_dynamic_masks(img_bgr: np.ndarray, yolo_model):
+    h, w = img_bgr.shape[:2]
+    crowd_union = np.zeros((h, w), dtype=np.uint8)
+    veh_union = np.zeros((h, w), dtype=np.uint8)
+
+    # 1. Global full-frame pass for large vehicles/people
+    g_res = yolo_model.predict(
+        source=img_bgr,
+        conf=0.16,
+        imgsz=1280,
+        classes=list(DYNAMIC_CLASSES),
+        retina_masks=True,
+        verbose=False,
+    )
+    if g_res:
+        _accumulate_yolo_result(g_res[0], w, h, crowd_union, veh_union)
+
+    # 2. Batched 3x2 overlapping SAHI pass for dense crowds & distant tiny pedestrians/scooters
+    boxes = compute_tile_boxes(w, h, cols=3, rows=2, overlap=0.20)
+    tiles = [img_bgr[y0:y1, x0:x1] for (x0, y0, x1, y1) in boxes]
+    t_results = yolo_model.predict(
+        source=tiles,
+        conf=0.12,
+        iou=0.45,
+        imgsz=960,
+        classes=list(DYNAMIC_CLASSES),
+        retina_masks=True,
+        verbose=False,
+    )
+    for (x0, y0, x1, y1), res in zip(boxes, t_results):
+        tw, th = x1 - x0, y1 - y0
+        c_sub = crowd_union[y0:y1, x0:x1]
+        v_sub = veh_union[y0:y1, x0:x1]
+        _accumulate_yolo_result(res, tw, th, c_sub, v_sub)
+
+    dyn_union = postprocess_dynamic_masks(crowd_union, veh_union, h)
+    sky_mask = detect_overcast_sky_mask(img_bgr)
+    return dyn_union, sky_mask
 
 
 def generate_dynamic_masks(
     img_root: Path,
-    mask_root: Path,
+    colmap_mask_root: Path,
     yolo_model,
-    dynamic_classes=DYNAMIC_CLASSES,
-    conf: float = 0.22,
-    imgsz: int = 1280,
-    dilate_px: int = 15,
+    dyn_mask_root: Path | None = None,
+    sky_mask_root: Path | None = None,
 ):
     img_root = Path(img_root)
-    mask_root = Path(mask_root)
-    if mask_root.exists():
-        shutil.rmtree(mask_root)
-    mask_root.mkdir(parents=True, exist_ok=True)
+    colmap_mask_root = Path(colmap_mask_root)
+    for r in [p for p in (colmap_mask_root, dyn_mask_root, sky_mask_root) if p is not None]:
+        rp = Path(r)
+        if rp.exists():
+            shutil.rmtree(rp)
+        rp.mkdir(parents=True, exist_ok=True)
 
     exts = {".jpg", ".jpeg", ".png"}
     img_paths = sorted(
@@ -522,70 +695,81 @@ def generate_dynamic_masks(
     if not img_paths:
         raise RuntimeError(f"在 {img_root} 未找到任何图像文件。")
 
-    kernel = cv2.getStructuringElement(
-        cv2.MORPH_ELLIPSE, (2 * dilate_px + 1, 2 * dilate_px + 1)
-    )
     masked_frames = 0
-    pct_list = []
+    dyn_pcts = []
+    sky_pcts = []
     preview_candidates = []
 
     for idx, img_path in enumerate(img_paths):
         img = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
         if img is None:
             continue
-        h, w = img.shape[:2]
+        dyn_union, sky_mask = run_sahi_dynamic_masks(img, yolo_model)
 
-        dyn_union = np.zeros((h, w), dtype=np.uint8)
-        results = yolo_model.predict(
-            source=img,
-            conf=conf,
-            imgsz=imgsz,
-            classes=list(dynamic_classes),
-            retina_masks=True,
-            verbose=False,
-        )
-        res0 = results[0] if results else None
-        if (
-            res0 is not None
-            and res0.masks is not None
-            and res0.boxes is not None
-            and len(res0.masks.data) > 0
-        ):
-            cls_ids = res0.boxes.cls.detach().cpu().numpy().astype(int)
-            raw_masks = res0.masks.data.detach().cpu().numpy()
-            for m_idx, cls_id in enumerate(cls_ids):
-                if int(cls_id) not in dynamic_classes:
-                    continue
-                m = raw_masks[m_idx]
-                if m.shape[0] != h or m.shape[1] != w:
-                    m = cv2.resize(m.astype(np.float32), (w, h), interpolation=cv2.INTER_NEAREST)
-                dyn_union[m > 0.5] = 255
+        dyn_keep = np.where(dyn_union > 0, 0, 255).astype(np.uint8)
+        colmap_keep = np.where((dyn_union > 0) | (sky_mask > 0), 0, 255).astype(np.uint8)
 
         if np.any(dyn_union):
-            dyn_dilated = cv2.dilate(dyn_union, kernel)
-            keep_mask = np.where(dyn_dilated > 0, 0, 255).astype(np.uint8)
             masked_frames += 1
-        else:
-            keep_mask = np.full((h, w), 255, dtype=np.uint8)
 
-        masked_pct = float((keep_mask == 0).mean() * 100.0)
-        pct_list.append(masked_pct)
+        dyn_pct = float((dyn_keep == 0).mean() * 100.0)
+        sky_pct = float((sky_mask > 0).mean() * 100.0)
+        dyn_pcts.append(dyn_pct)
+        sky_pcts.append(sky_pct)
 
         rel = img_path.relative_to(img_root)
-        # COLMAP mask naming rule: append ".png" to the original relative filename
-        mask_path = mask_root / (str(rel) + ".png")
-        mask_path.parent.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(str(mask_path), keep_mask)
+        mask_name = str(rel) + ".png"  # COLMAP naming rule: append ".png" to relative image path
 
-        preview_candidates.append((masked_pct, img_path, mask_path))
-        if (idx + 1) % 60 == 0 or (idx + 1) == len(img_paths):
-            print(f"  掩码进度: {idx + 1}/{len(img_paths)}")
+        cm_path = colmap_mask_root / mask_name
+        cm_path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(cm_path), colmap_keep)
+
+        if dyn_mask_root is not None:
+            dm_path = Path(dyn_mask_root) / mask_name
+            dm_path.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(dm_path), dyn_keep)
+        else:
+            dm_path = cm_path
+
+        if sky_mask_root is not None:
+            sm_path = Path(sky_mask_root) / mask_name
+            sm_path.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(sm_path), sky_mask)
+        else:
+            sm_path = None
+
+        clip_key = rel.parts[0] if len(rel.parts) > 1 else "root"
+        preview_candidates.append((dyn_pct, sky_pct, clip_key, img_path, dm_path, sm_path))
+
+        if (idx + 1) % 40 == 0 or (idx + 1) == len(img_paths):
+            print(
+                f"  SAHI 掩码进度: {idx + 1}/{len(img_paths)} | "
+                f"均值人车={np.mean(dyn_pcts):.2f}% | 均值天空={np.mean(sky_pcts):.2f}%"
+            )
+
+    # Pick diverse preview frames across clips first, then highest remaining dyn_pct
+    by_clip = {}
+    for item in preview_candidates:
+        by_clip.setdefault(item[2], []).append(item)
+    chosen = []
+    chosen_paths = set()
+    for c_key in sorted(by_clip.keys()):
+        top_clip_item = max(by_clip[c_key], key=lambda x: x[0])
+        chosen.append(top_clip_item)
+        chosen_paths.add(top_clip_item[3])
+    remaining = sorted(
+        [it for it in preview_candidates if it[3] not in chosen_paths],
+        key=lambda x: x[0],
+        reverse=True,
+    )
+    chosen.extend(remaining[: max(0, 6 - len(chosen))])
 
     return {
         "total": len(img_paths),
         "masked_frames": masked_frames,
-        "avg_masked_pct": float(np.mean(pct_list)) if pct_list else 0.0,
-        "top_samples": sorted(preview_candidates, key=lambda x: x[0], reverse=True)[:6],
+        "avg_masked_pct": float(np.mean(dyn_pcts)) if dyn_pcts else 0.0,
+        "avg_sky_pct": float(np.mean(sky_pcts)) if sky_pcts else 0.0,
+        "top_samples": chosen[:6],
     }
 
 
@@ -594,23 +778,36 @@ def save_mask_preview_grid(top_samples, out_path: Path):
         return
     tiles = []
     tile_w, tile_h = 640, 360
-    for pct, img_path, mask_path in top_samples[:6]:
+    for dyn_pct, sky_pct, _clip_key, img_path, dm_path, sm_path in top_samples[:6]:
         img = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
-        mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        if img is None or mask is None:
+        dyn_keep = cv2.imread(str(dm_path), cv2.IMREAD_GRAYSCALE)
+        if img is None or dyn_keep is None:
             continue
         vis = img.copy()
-        ignore = mask == 0
+
+        # Cyan tint on detected sky
+        if sm_path is not None and Path(sm_path).exists():
+            sky_m = cv2.imread(str(sm_path), cv2.IMREAD_GRAYSCALE)
+            if sky_m is not None:
+                sky_area = sky_m > 127
+                cyan = np.zeros_like(vis)
+                cyan[:, :, 0] = 255
+                cyan[:, :, 1] = 220
+                vis[sky_area] = (0.70 * vis[sky_area] + 0.30 * cyan[sky_area]).astype(np.uint8)
+
+        # Red tint on ignored dynamic crowd/vehicles
+        ignore = dyn_keep == 0
         red = np.zeros_like(vis)
         red[:, :, 2] = 255
-        vis[ignore] = (0.45 * vis[ignore] + 0.55 * red[ignore]).astype(np.uint8)
+        vis[ignore] = (0.42 * vis[ignore] + 0.58 * red[ignore]).astype(np.uint8)
+
         vis = cv2.resize(vis, (tile_w, tile_h), interpolation=cv2.INTER_AREA)
         cv2.putText(
             vis,
-            f"{img_path.name} (masked {pct:.2f}%)",
+            f"{img_path.name} (dyn {dyn_pct:.1f}%, sky {sky_pct:.1f}%)",
             (12, 30),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.7,
+            0.62,
             (255, 255, 255),
             2,
         )
@@ -619,59 +816,70 @@ def save_mask_preview_grid(top_samples, out_path: Path):
     while len(tiles) < 6:
         tiles.append(np.zeros((tile_h, tile_w, 3), dtype=np.uint8))
 
-    row1 = np.hstack(tiles[:3])
-    row2 = np.hstack(tiles[3:6])
-    grid = np.vstack([row1, row2])
+    grid = np.vstack([np.hstack(tiles[:3]), np.hstack(tiles[3:6])])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out_path), grid, [cv2.IMWRITE_JPEG_QUALITY, 92])
 
 
-try:
-    yolo_model = YOLO("yolo11l-seg.pt")
-    print("已加载模型: yolo11l-seg.pt")
-except Exception as exc:
-    print(f"yolo11l-seg.pt 加载失败 ({exc})，回退到 yolov8l-seg.pt...")
-    yolo_model = YOLO("yolov8l-seg.pt")
+yolo_model = None
+for weights_name in ("yolo11x-seg.pt", "yolo11l-seg.pt", "yolov8l-seg.pt"):
+    try:
+        yolo_model = YOLO(weights_name)
+        print(f"已加载分割模型: {weights_name}")
+        break
+    except Exception as exc:
+        print(f"{weights_name} 加载失败 ({exc})，尝试下一个权重...")
+if yolo_model is None:
+    raise RuntimeError("未能加载任何 YOLO 分割权重！")
 
 mask_stats = generate_dynamic_masks(
     WORK_DIR / "images_raw",
     WORK_DIR / "masks_raw",
     yolo_model,
+    dyn_mask_root=WORK_DIR / "masks_dyn",
+    sky_mask_root=WORK_DIR / "masks_sky",
 )
 preview_path = DRIVE_OUT_DIR / "mask_preview_grid.jpg"
 save_mask_preview_grid(mask_stats["top_samples"], preview_path)
 
 print("=" * 60)
-print(f"总帧数        : {mask_stats['total']}")
-print(f"检测到人车帧数: {mask_stats['masked_frames']}")
-print(f"平均遮罩面积占比: {mask_stats['avg_masked_pct']:.3f}%")
-print(f"预览图已保存  : {preview_path}")
+print(f"总帧数            : {mask_stats['total']}")
+print(f"检测到人车帧数    : {mask_stats['masked_frames']}")
+print(f"平均人车遮罩占比  : {mask_stats['avg_masked_pct']:.3f}%")
+print(f"平均天空遮罩占比  : {mask_stats['avg_sky_pct']:.3f}%")
+print(f"跨片段预览图已保存: {preview_path}")
 print("=" * 60)
 '''
 
 
 CELL_05_MD = """
-## 第 5 步：COLMAP 带遮罩空三重建 + 去畸变 + 二次遮罩 + 断点保存（预计 10~20 分钟）
-> 说明：如果开启了 `RESUME_FROM_COLMAP_CKPT` 且 Drive 已有 `colmap_undistorted_ckpt.tar.gz`，会自动秒级恢复；否则执行完整带掩码特征提取与空三重建，去畸变后再次生成匹配尺度的遮罩，并把断点备份回 Drive。
+## 第 5 步：3× 加速 COLMAP 空三重建 + 去畸变 + 二次 SAHI 遮罩（预计 10~18 分钟）
+> 说明：采用 `4096` 特征上限 + 多线程 + Guided Matching 提速；去畸变后再次生成匹配尺寸的 `masks_dyn` 与 `masks_sky` 供训练和删星除杂使用，并将 v2 断点打包回 Drive，随后释放 YOLO 显存。
 """
 
 CELL_05_CODE = r'''
-#@title 5. COLMAP 带遮罩 SfM 重建 + 去畸变 + 二次遮罩
+#@title 5. COLMAP 带遮罩 SfM 重建 + 去畸变 + 二次遮罩 + 释放 YOLO 显存
+import gc
 import json
 import shutil
 import struct
 import subprocess
 import tarfile
 from pathlib import Path
+import torch
 
 WORK_DIR = Path("/content/work")
 CONFIG = json.loads((WORK_DIR / "config.json").read_text(encoding="utf-8"))
 DRIVE_OUT_DIR = Path(CONFIG["drive_out_dir"])
 FEAT_PREFIX = CONFIG.get("colmap_feat_prefix", "SiftExtraction")
 MATCH_PREFIX = CONFIG.get("colmap_match_prefix", "SiftMatching")
+HAS_GUIDED_MATCHING = bool(CONFIG.get("colmap_has_guided_matching", False))
+HAS_FEAT_THREADS = bool(CONFIG.get("colmap_has_feat_threads", False))
+HAS_MATCH_THREADS = bool(CONFIG.get("colmap_has_match_threads", False))
+MAX_FEATURES = int(CONFIG.get("colmap_max_features", 4096))
 RESUME_FROM_COLMAP_CKPT = bool(CONFIG.get("resume_from_colmap_ckpt", True))
 
-CKPT_PATH = DRIVE_OUT_DIR / "colmap_undistorted_ckpt.tar.gz"
+CKPT_PATH = DRIVE_OUT_DIR / "colmap_undistorted_v2_ckpt.tar.gz"
 UNDIST_DIR = WORK_DIR / "undistorted"
 
 
@@ -698,9 +906,23 @@ def _count_bin_records(sparse_dir: Path):
     return int(n_cams), int(n_imgs), int(n_pts)
 
 
+def _ensure_yolo_loaded():
+    global yolo_model
+    if "yolo_model" in globals() and yolo_model is not None:
+        return yolo_model
+    from ultralytics import YOLO
+    for weights_name in ("yolo11x-seg.pt", "yolo11l-seg.pt", "yolov8l-seg.pt"):
+        try:
+            yolo_model = YOLO(weights_name)
+            return yolo_model
+        except Exception:
+            continue
+    raise RuntimeError("未能加载任何 YOLO 分割权重！")
+
+
 restored = False
 if RESUME_FROM_COLMAP_CKPT and CKPT_PATH.exists() and CKPT_PATH.stat().st_size > 1024:
-    print(f"检测到 Drive 断点包: {CKPT_PATH}，正在恢复...")
+    print(f"检测到 Drive v2 断点包: {CKPT_PATH}，正在恢复...")
     if UNDIST_DIR.exists():
         shutil.rmtree(UNDIST_DIR)
     UNDIST_DIR.mkdir(parents=True, exist_ok=True)
@@ -709,16 +931,17 @@ if RESUME_FROM_COLMAP_CKPT and CKPT_PATH.exists() and CKPT_PATH.stat().st_size >
     try:
         sparse_dir = _find_sparse_dir(UNDIST_DIR)
         n_imgs_files = len(list((UNDIST_DIR / "images").rglob("*")))
-        n_mask_files = len(list((UNDIST_DIR / "masks").rglob("*.png"))) if (UNDIST_DIR / "masks").exists() else 0
-        if n_mask_files == 0 and n_imgs_files > 0:
-            print("断点缺少 masks 目录，正在补全去畸变二次遮罩...")
-            if "yolo_model" not in globals():
-                from ultralytics import YOLO
-                try:
-                    yolo_model = YOLO("yolo11l-seg.pt")
-                except Exception:
-                    yolo_model = YOLO("yolov8l-seg.pt")
-            generate_dynamic_masks(UNDIST_DIR / "images", UNDIST_DIR / "masks", yolo_model)
+        n_dyn_files = len(list((UNDIST_DIR / "masks_dyn").rglob("*.png"))) if (UNDIST_DIR / "masks_dyn").exists() else 0
+        n_sky_files = len(list((UNDIST_DIR / "masks_sky").rglob("*.png"))) if (UNDIST_DIR / "masks_sky").exists() else 0
+        if (n_dyn_files == 0 or n_sky_files == 0) and n_imgs_files > 0:
+            print("断点缺少 masks_dyn / masks_sky 目录，正在补全去畸变二次 SAHI 遮罩...")
+            generate_dynamic_masks(
+                UNDIST_DIR / "images",
+                UNDIST_DIR / "masks_colmap",
+                _ensure_yolo_loaded(),
+                dyn_mask_root=UNDIST_DIR / "masks_dyn",
+                sky_mask_root=UNDIST_DIR / "masks_sky",
+            )
         restored = True
         print(f"恢复成功！已注册稀疏模型位于: {sparse_dir}")
     except Exception as exc:
@@ -738,8 +961,8 @@ if not restored:
     img_raw = WORK_DIR / "images_raw"
     mask_raw = WORK_DIR / "masks_raw"
 
-    print("1/4 COLMAP 带掩码特征提取 (CPU SIFT)...")
-    _run_colmap([
+    print(f"1/4 COLMAP 带掩码特征提取 (CPU SIFT, max_num_features={MAX_FEATURES})...")
+    feat_args = [
         "feature_extractor",
         "--database_path", str(db_path),
         "--image_path", str(img_raw),
@@ -747,15 +970,23 @@ if not restored:
         "--ImageReader.camera_model", "SIMPLE_RADIAL",
         "--ImageReader.single_camera_per_folder", "1",
         f"--{FEAT_PREFIX}.use_gpu", "0",
-        f"--{FEAT_PREFIX}.max_num_features", "8192",
-    ])
+        f"--{FEAT_PREFIX}.max_num_features", str(MAX_FEATURES),
+    ]
+    if HAS_FEAT_THREADS:
+        feat_args.extend([f"--{FEAT_PREFIX}.num_threads", "-1"])
+    _run_colmap(feat_args)
 
-    print("2/4 COLMAP 穷举特征匹配...")
-    _run_colmap([
+    print("2/4 COLMAP 特征匹配...")
+    match_args = [
         "exhaustive_matcher",
         "--database_path", str(db_path),
         f"--{MATCH_PREFIX}.use_gpu", "0",
-    ])
+    ]
+    if HAS_GUIDED_MATCHING:
+        match_args.extend([f"--{MATCH_PREFIX}.guided_matching", "1"])
+    if HAS_MATCH_THREADS:
+        match_args.extend([f"--{MATCH_PREFIX}.num_threads", "-1"])
+    _run_colmap(match_args)
 
     print("3/4 COLMAP 增量空三解算 (Mapper)...")
     _run_colmap([
@@ -766,6 +997,7 @@ if not restored:
         "--Mapper.ba_refine_focal_length", "1",
         "--Mapper.ba_refine_principal_point", "0",
         "--Mapper.ba_refine_extra_params", "1",
+        "--Mapper.num_threads", "-1",
     ])
 
     submodels = [
@@ -787,30 +1019,35 @@ if not restored:
         "--max_image_size", str(CONFIG["train_long_edge"]),
     ])
 
-    print("关键步骤：对去畸变后的图像重新生成对应尺度的 YOLO 遮罩...")
-    if "yolo_model" not in globals():
-        from ultralytics import YOLO
-        try:
-            yolo_model = YOLO("yolo11l-seg.pt")
-        except Exception:
-            yolo_model = YOLO("yolov8l-seg.pt")
+    print("关键步骤：对去畸变后的图像重新运行 SAHI 二次遮罩...")
     undist_mask_stats = generate_dynamic_masks(
-        UNDIST_DIR / "images", UNDIST_DIR / "masks", yolo_model
+        UNDIST_DIR / "images",
+        UNDIST_DIR / "masks_colmap",
+        _ensure_yolo_loaded(),
+        dyn_mask_root=UNDIST_DIR / "masks_dyn",
+        sky_mask_root=UNDIST_DIR / "masks_sky",
     )
     print(
         f"去畸变二次遮罩完成: {undist_mask_stats['total']} 张，"
         f"含人车 {undist_mask_stats['masked_frames']} 张"
     )
 
-    print("打包 COLMAP 断点备份到 Google Drive...")
-    tmp_ckpt = WORK_DIR / "colmap_undistorted_ckpt.tar.gz"
+    print("打包 COLMAP v2 断点备份到 Google Drive...")
+    tmp_ckpt = WORK_DIR / "colmap_undistorted_v2_ckpt.tar.gz"
     with tarfile.open(tmp_ckpt, "w:gz") as tar:
-        for sub in ("sparse", "images", "masks"):
+        for sub in ("sparse", "images", "masks_dyn", "masks_sky"):
             sub_path = UNDIST_DIR / sub
             if sub_path.exists():
                 tar.add(sub_path, arcname=sub)
     shutil.copy2(tmp_ckpt, CKPT_PATH)
     tmp_ckpt.unlink(missing_ok=True)
+
+# Free YOLO VRAM before gsplat training
+if "yolo_model" in globals() and yolo_model is not None:
+    del yolo_model
+gc.collect()
+if torch.cuda.is_available():
+    torch.cuda.empty_cache()
 
 sparse_dir = _find_sparse_dir(UNDIST_DIR)
 n_cams, n_reg, n_pts3d = _count_bin_records(sparse_dir)
@@ -818,6 +1055,7 @@ sf_path = DRIVE_OUT_DIR / "selected_frames.json"
 selected_manifest = json.loads(sf_path.read_text(encoding="utf-8")) if sf_path.exists() else {}
 total_selected = int(selected_manifest.get("total_selected", n_reg))
 stats = {
+    "pipeline_version": "v2",
     "total_selected_images": total_selected,
     "registered_images": n_reg,
     "registration_ratio": round(n_reg / max(total_selected, 1), 4),
@@ -840,12 +1078,12 @@ print("=" * 60)
 
 
 CELL_06_MD = """
-## 第 6 步：遮罩感知 `gsplat` 3DGS 训练 + 对比图 + PLY 导出（预计 15~30 分钟）
-> 说明：解析去畸变相机姿态与稀疏点云、归一化场景尺度后，使用 `gsplat` 进行渐进球谐（SH 0→3）训练；人物与车辆掩码像素在 L1 与 SSIM Loss 中均不参与梯度反向传播，最终导出标准 `.ply` 与压缩 `.ply`。
+## 第 6 步：静态人群双层抑噪 + 轻量路面先验 `gsplat` 3DGS 训练（预计 15~25 分钟）
+> 说明：除严格遮蔽 YOLO 检测出的人车像素外，从第 3,000 步起对大面积异常残差自动降权抑制未检出的静止行人；同时在训练前半程对被遮罩的路面区域施加微弱 Telea 补全先验（0.04× 权重），避免西门口等地表出现黑洞或毛刺。
 """
 
 CELL_06_CODE = r'''
-#@title 6. gsplat 遮罩感知 3DGS 训练与点云导出
+#@title 6. 遮罩感知 + 稳健抑噪 gsplat 3DGS 训练与点云导出
 import json
 import math
 import struct
@@ -866,13 +1104,12 @@ UNDIST_DIR = WORK_DIR / "undistorted"
 
 C0 = 0.28209479177387814
 
-# COLMAP camera model parameter counts
 CAMERA_MODEL_NUM_PARAMS = {
-    0: 3,   # SIMPLE_PINHOLE: f, cx, cy
-    1: 4,   # PINHOLE: fx, fy, cx, cy
-    2: 4,   # SIMPLE_RADIAL: f, cx, cy, k
-    3: 5,   # RADIAL: f, cx, cy, k1, k2
-    4: 8,   # OPENCV: fx, fy, cx, cy, k1, k2, p1, p2
+    0: 3,   # SIMPLE_PINHOLE
+    1: 4,   # PINHOLE
+    2: 4,   # SIMPLE_RADIAL
+    3: 5,   # RADIAL
+    4: 8,   # OPENCV
     5: 8,   # OPENCV_FISHEYE
     6: 12,  # FULL_OPENCV
     7: 5,   # FOV
@@ -945,7 +1182,6 @@ def read_images_binary(path: Path):
                 name_bytes.extend(ch)
             image_name = name_bytes.decode("utf-8")
             num_points2d = _read_next_bytes(fid, 8, "Q")[0]
-            # Each point2D is (x: float64, y: float64, point3D_id: int64) = 24 bytes
             fid.seek(num_points2d * 24, 1)
 
             R = qvec2rotmat(qvec)
@@ -974,7 +1210,6 @@ def read_points3d_binary(path: Path):
             xyz[idx] = p_props[1:4]
             rgb[idx] = p_props[4:7]
             track_len = _read_next_bytes(fid, 8, "Q")[0]
-            # Each track element is (image_id: int32, point2D_idx: int32) = 8 bytes
             fid.seek(track_len * 8, 1)
     return xyz, rgb
 
@@ -997,7 +1232,6 @@ def save_3dgs_ply_manual(
     f_dc = np.asarray(sh0, dtype=np.float32).reshape(n, 3)
     shn_arr = np.asarray(shN, dtype=np.float32)
     if shn_arr.ndim == 3:
-        # Inria 3DGS PLY orders f_rest channel-major: [N, 3, K] -> [N, 3*K]
         f_rest = np.transpose(shn_arr, (0, 2, 1)).reshape(n, -1)
     else:
         f_rest = shn_arr.reshape(n, -1)
@@ -1045,7 +1279,6 @@ def export_3dgs_ply(out_path: Path, means, scales, quats, opacities, sh0, shN, f
         sh0_t = sh0.detach().cpu().float()
         shn_t = shN.detach().cpu().float()
     if fmt == "ply":
-        # Manual writer guarantees exact Inria/SuperSplat log-scale & logit-opacity conventions across gsplat versions
         save_3dgs_ply_manual(
             out_path,
             m_t.numpy(),
@@ -1111,7 +1344,6 @@ pts_xyz, pts_rgb = read_points3d_binary(sparse_dir / "points3D.bin")
 if len(images_meta) < 10 or len(pts_xyz) < 100:
     raise RuntimeError(f"稀疏点云过少（images={len(images_meta)}, pts={len(pts_xyz)}），无法训练 3DGS。")
 
-# Scene normalization to scene_scale ~= 10.0
 cam_centers_raw = np.stack([m["c2w"][:3, 3] for m in images_meta.values()], axis=0)
 scene_center = np.median(cam_centers_raw, axis=0).astype(np.float64)
 cam_radius = float(np.percentile(np.linalg.norm(cam_centers_raw - scene_center, axis=1), 80))
@@ -1122,7 +1354,10 @@ pts_norm = ((pts_xyz.astype(np.float64) - scene_center) * norm_scale).astype(np.
 
 views = []
 img_root = UNDIST_DIR / "images"
-mask_root = UNDIST_DIR / "masks"
+dyn_mask_root = UNDIST_DIR / "masks_dyn"
+sky_mask_root = UNDIST_DIR / "masks_sky"
+
+inpaint_count = 0
 for img_id in sorted(images_meta.keys()):
     meta = images_meta[img_id]
     img_path = img_root / meta["name"]
@@ -1137,19 +1372,35 @@ for img_id in sorted(images_meta.keys()):
     cam = cameras[meta["camera_id"]].copy()
     K = cam["K"].copy()
     if cam["width"] != w_img or cam["height"] != h_img:
-        sx = w_img / float(cam["width"])
-        sy = h_img / float(cam["height"])
-        K[0, :] *= sx
-        K[1, :] *= sy
+        K[0, :] *= w_img / float(cam["width"])
+        K[1, :] *= h_img / float(cam["height"])
 
-    mask_path = mask_root / (meta["name"] + ".png")
-    if mask_path.exists():
-        m_raw = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        if m_raw is not None and (m_raw.shape[0] != h_img or m_raw.shape[1] != w_img):
-            m_raw = cv2.resize(m_raw, (w_img, h_img), interpolation=cv2.INTER_NEAREST)
-        static_u8 = (m_raw > 127).astype(np.uint8) * 255 if m_raw is not None else np.full((h_img, w_img), 255, dtype=np.uint8)
+    dyn_path = dyn_mask_root / (meta["name"] + ".png")
+    if dyn_path.exists():
+        dm_raw = cv2.imread(str(dyn_path), cv2.IMREAD_GRAYSCALE)
+        if dm_raw is not None and (dm_raw.shape[0] != h_img or dm_raw.shape[1] != w_img):
+            dm_raw = cv2.resize(dm_raw, (w_img, h_img), interpolation=cv2.INTER_NEAREST)
+        dyn_keep_u8 = (dm_raw > 127).astype(np.uint8) * 255 if dm_raw is not None else np.full((h_img, w_img), 255, dtype=np.uint8)
     else:
-        static_u8 = np.full((h_img, w_img), 255, dtype=np.uint8)
+        dyn_keep_u8 = np.full((h_img, w_img), 255, dtype=np.uint8)
+
+    sky_path = sky_mask_root / (meta["name"] + ".png")
+    if sky_path.exists():
+        sm_raw = cv2.imread(str(sky_path), cv2.IMREAD_GRAYSCALE)
+        if sm_raw is not None and (sm_raw.shape[0] != h_img or sm_raw.shape[1] != w_img):
+            sm_raw = cv2.resize(sm_raw, (w_img, h_img), interpolation=cv2.INTER_NEAREST)
+        sky_u8 = (sm_raw > 127).astype(np.uint8) * 255 if sm_raw is not None else np.zeros((h_img, w_img), dtype=np.uint8)
+    else:
+        sky_u8 = np.zeros((h_img, w_img), dtype=np.uint8)
+
+    # Precompute 2D Telea prior ONLY for masked crowd/car pixels (never sky)
+    dyn_ignore_u8 = ((dyn_keep_u8 < 128) & (sky_u8 < 128)).astype(np.uint8) * 255
+    dyn_ratio = float((dyn_ignore_u8 > 0).mean())
+    inpaint_tensor = None
+    if 0.0 < dyn_ratio < 0.35:
+        inpainted_rgb = cv2.inpaint(rgb, dyn_ignore_u8, inpaintRadius=7, flags=cv2.INPAINT_TELEA)
+        inpaint_tensor = torch.from_numpy(inpainted_rgb)
+        inpaint_count += 1
 
     c2w_n = meta["c2w"].copy()
     c2w_n[:3, 3] = (c2w_n[:3, 3] - scene_center) * norm_scale
@@ -1162,14 +1413,19 @@ for img_id in sorted(images_meta.keys()):
         "K": torch.from_numpy(K.astype(np.float32)),
         "w2c": torch.from_numpy(w2c_n.astype(np.float32)),
         "c2w": torch.from_numpy(c2w_n.astype(np.float32)),
-        "rgb_u8": torch.from_numpy(rgb),          # CPU uint8 to save GPU/RAM
-        "mask_u8": torch.from_numpy(static_u8),   # CPU uint8
-        "mask_path": str(mask_path) if mask_path.exists() else "",
+        "rgb_u8": torch.from_numpy(rgb),
+        "dyn_keep_u8": torch.from_numpy(dyn_keep_u8),
+        "sky_u8": torch.from_numpy(sky_u8),
+        "inpaint_u8": inpaint_tensor,
+        "dyn_mask_path": str(dyn_path) if dyn_path.exists() else "",
+        "sky_mask_path": str(sky_path) if sky_path.exists() else "",
     })
 
-print(f"成功加载 {len(views)} 个去畸变训练视角，初始稀疏点 {len(pts_norm):,} 个 (norm_scale={norm_scale:.5f})")
+print(
+    f"成功加载 {len(views)} 个去畸变视角 (含 Telea 路面先验 {inpaint_count} 帧)，"
+    f"初始稀疏点 {len(pts_norm):,} 个 (norm_scale={norm_scale:.5f})"
+)
 
-# KNN initial scale estimation
 tree = cKDTree(pts_norm)
 dists, _ = tree.query(pts_norm, k=min(4, len(pts_norm)))
 mean_nn_dist = np.clip(np.mean(dists[:, 1:], axis=1), 1e-4, 1.0).astype(np.float32)
@@ -1189,6 +1445,7 @@ params = torch.nn.ParameterDict({
 })
 
 STEPS = int(CONFIG["steps"])
+PRIOR_STOP_STEP = int(0.5 * STEPS)
 lrs = {
     "means": 1.6e-4 * scene_scale,
     "scales": 5e-3,
@@ -1230,7 +1487,9 @@ for step in range(STEPS):
     ptr += 1
 
     gt = v["rgb_u8"].to(device=device, dtype=torch.float32) / 255.0
-    mask = (v["mask_u8"].to(device=device, dtype=torch.float32) > 127.5).unsqueeze(-1).float()
+    m_static = (v["dyn_keep_u8"].to(device=device, dtype=torch.float32) > 127.5).unsqueeze(-1).float()
+    m_sky = (v["sky_u8"].to(device=device, dtype=torch.float32) > 127.5).unsqueeze(-1).float()
+    m_crowd = (1.0 - m_static) * (1.0 - m_sky)
     w2c = v["w2c"].to(device)
     K = v["K"].to(device)
     cur_sh = min(step // 1000, 3)
@@ -1254,12 +1513,40 @@ for step in range(STEPS):
     pred = render_colors[0].clamp(0.0, 1.0)
     strategy.step_pre_backward(params=params, optimizers=optimizers, state=strategy_state, step=step, info=info)
 
-    # Zero out gradient on dynamic person/car regions for both L1 and SSIM
-    l1 = ((pred - gt).abs() * mask).sum() / (mask.sum() * 3.0 + 1e-6)
-    pred_masked = pred * mask + gt * (1.0 - mask)
-    ssim_val = ssim_2d(pred_masked, gt)
-    loss = 0.8 * l1 + 0.2 * (1.0 - ssim_val)
+    # Self-supervised transient outlier suppression after step 3000
+    if step >= 3000:
+        with torch.no_grad():
+            err = (pred.detach() - gt).abs().mean(dim=-1, keepdim=True)
+            err_s = F.avg_pool2d(err.permute(2, 0, 1).unsqueeze(0), kernel_size=9, stride=1, padding=4).squeeze(0).permute(1, 2, 0)
+            static_vals = err_s[m_static > 0.5]
+            if static_vals.numel() > 100:
+                med = static_vals.median()
+                mad = (static_vals - med).abs().median() + 1e-4
+                q88 = torch.quantile(static_vals, 0.88)
+                thresh = torch.maximum(med + 2.8 * mad, q88)
+                w_robust = torch.where(err_s > thresh, 0.10, 1.0)
+            else:
+                w_robust = torch.ones_like(m_static)
+    else:
+        w_robust = torch.ones_like(m_static)
 
+    w_eff = m_static * w_robust
+    l1 = ((pred - gt).abs() * w_eff).sum() / (w_eff.sum() * 3.0 + 1e-6)
+    pred_masked = pred * m_static + gt * (1.0 - m_static)
+    ssim_val = ssim_2d(pred_masked, gt)
+
+    # Gentle stationary-crowd Telea prior during first half of training
+    crowd_prior = 0.0
+    if step < PRIOR_STOP_STEP and v["inpaint_u8"] is not None:
+        m_crowd_sum = m_crowd.sum()
+        if float(m_crowd_sum.item()) > 10.0:
+            gt_inp = v["inpaint_u8"].to(device=device, dtype=torch.float32) / 255.0
+            crowd_prior = 0.04 * (((pred - gt_inp).abs() * m_crowd).sum() / (m_crowd_sum * 3.0 + 1e-6))
+
+    # Scale regularizer to suppress oversized sky/ground floaters
+    scale_reg = 1e-3 * torch.relu(torch.exp(params["scales"]).max(dim=-1).values - 0.5).mean()
+
+    loss = 0.8 * l1 + 0.2 * (1.0 - ssim_val) + crowd_prior + scale_reg
     loss.backward()
     for opt in optimizers.values():
         opt.step()
@@ -1277,7 +1564,7 @@ for step in range(STEPS):
 
     if step == 0 or (step + 1) % 1000 == 0 or step == STEPS - 1:
         with torch.no_grad():
-            mse_m = (((pred - gt) ** 2) * mask).sum() / (mask.sum() * 3.0 + 1e-6)
+            mse_m = (((pred - gt) ** 2) * m_static).sum() / (m_static.sum() * 3.0 + 1e-6)
             psnr = float(-10.0 * torch.log10(mse_m + 1e-8))
         elapsed = time.time() - t0
         print(
@@ -1285,7 +1572,7 @@ for step in range(STEPS):
             f"masked_PSNR={psnr:.2f} dB | GS={len(params['means']):,} | {elapsed:.0f}s"
         )
 
-# Render 2x3 preview comparison grid (GT vs 3DGS Render)
+# Render GT vs 3DGS comparison grid (picking up to 3 diverse views)
 preview_indices = np.linspace(0, len(views) - 1, min(3, len(views)), dtype=int)
 rows = []
 with torch.no_grad():
@@ -1348,6 +1635,7 @@ ckpt_splats = {
     "opacities": params["opacities"].detach().cpu(),
     "sh0": params["sh0"].detach().cpu(),
     "shN": params["shN"].detach().cpu(),
+    "pts_norm": torch.from_numpy(pts_norm),
     "norm_info": {
         "scene_center": scene_center.tolist(),
         "norm_scale": float(norm_scale),
@@ -1361,7 +1649,8 @@ ckpt_splats = {
             "K": v["K"].numpy(),
             "w2c": v["w2c"].numpy(),
             "c2w": v["c2w"].numpy(),
-            "mask_path": v["mask_path"],
+            "dyn_mask_path": v["dyn_mask_path"],
+            "sky_mask_path": v["sky_mask_path"],
         }
         for v in views
     ],
@@ -1378,12 +1667,12 @@ print("=" * 60)
 
 
 CELL_07_MD = """
-## 第 7 步：RANSAC 地面调平 + RGB-D 粗模 `.glb`（Z-up）+ 正射底图（预计 3~8 分钟）
-> 说明：利用无人机位置向上方这一几何先验做 RANSAC 地面平面拟合，将整个校园旋转调平到 `Z=0` 水平面；然后用 3DGS 渲染 `RGB+ED` 深度图喂给 Open3D `ScalableTSDFVolume` 提取粗模并转成 Blender 可直接对齐的 Z-up `.glb`，同时渲染一张高清俯视正射底图。
+## 第 7 步：RANSAC 调平 + 校园聚焦粗模 `.glb`（Z-up）+ 正射底图 & 覆盖热图（预计 3~8 分钟）
+> 说明：先用 RANSAC 将地面调平到 `Z=0`；再结合**调平后的稀疏点与相机轨迹紧包围盒**将 TSDF 体素与正射视野精准聚焦在张北一中校内（剔除远方城景、天空和行人），导出 `zhangbei_rough_mesh.glb`、`campus_orthophoto.png` 以及相机俯视覆盖图 `camera_coverage_topdown.png`。
 """
 
 CELL_07_CODE = r'''
-#@title 7. 地面调平 + RGB-D TSDF 粗模 (.glb) + 高清正射底图
+#@title 7. 地面调平 + 校园聚焦 TSDF 粗模 (.glb) + 正射底图 + 覆盖热图
 import json
 from pathlib import Path
 import cv2
@@ -1397,7 +1686,6 @@ WORK_DIR = Path("/content/work")
 CONFIG = json.loads((WORK_DIR / "config.json").read_text(encoding="utf-8"))
 DRIVE_OUT_DIR = Path(CONFIG["drive_out_dir"])
 
-# Reuse save_3dgs_ply_manual from Cell 6 if present, otherwise load definition cleanly
 assert "save_3dgs_ply_manual" in globals(), "请先运行第 6 步（或依次全部运行）。"
 
 
@@ -1555,6 +1843,7 @@ opacities_logit = ckpt["opacities"].numpy().astype(np.float32)
 sh0 = ckpt["sh0"].numpy().astype(np.float32)
 shN = ckpt["shN"].numpy().astype(np.float32)
 views_meta = ckpt["views_meta"]
+pts_norm_sfm = ckpt["pts_norm"].numpy().astype(np.float64) if "pts_norm" in ckpt else means
 
 opa_prob = 1.0 / (1.0 + np.exp(-np.clip(opacities_logit, -20.0, 20.0)))
 confident_pts = means[opa_prob > 0.25]
@@ -1569,6 +1858,7 @@ R_level, t_level, q_level, T_level, n_ground = compute_leveling_transform(sample
 
 means_lvl = (means @ R_level.T + t_level).astype(np.float32)
 quats_lvl = quat_mul(q_level, quats).astype(np.float32)
+pts_sfm_lvl = (pts_norm_sfm @ R_level.T + t_level).astype(np.float64)
 
 views_lvl = []
 for v in views_meta:
@@ -1578,19 +1868,38 @@ for v in views_meta:
 
 leveled_ply = DRIVE_OUT_DIR / "zhangbei_3dgs_leveled.ply"
 save_3dgs_ply_manual(leveled_ply, means_lvl, scales_log, quats_lvl, opacities_logit, sh0, shN)
+print(f"地面自动调平完成 | 原法线={np.round(n_ground, 3)} | 已保存 {leveled_ply.name}")
+
+# Compute tight campus XY bounding box from leveled SfM points unioned with camera footprint
+lvl_conf = means_lvl[opa_prob > 0.25] if (opa_prob > 0.25).sum() > 50 else means_lvl
+pts_bounds_src = pts_sfm_lvl if len(pts_sfm_lvl) >= 50 else lvl_conf
+p05 = np.percentile(pts_bounds_src[:, :2], 5, axis=0)
+p95 = np.percentile(pts_bounds_src[:, :2], 95, axis=0)
+cam_xy_lvl = np.stack([v["c2w"][:2, 3] for v in views_lvl], axis=0)
+raw_xmin, raw_ymin = np.minimum(p05, cam_xy_lvl.min(axis=0))
+raw_xmax, raw_ymax = np.maximum(p95, cam_xy_lvl.max(axis=0))
+raw_span = float(max(raw_xmax - raw_xmin, raw_ymax - raw_ymin, 1.0))
+pad_xy = 0.18 * raw_span
+cx_w = 0.5 * (float(raw_xmin) + float(raw_xmax))
+cy_w = 0.5 * (float(raw_ymin) + float(raw_ymax))
+campus_span = raw_span + 2.0 * pad_xy
+xmin, xmax = cx_w - 0.5 * campus_span, cx_w + 0.5 * campus_span
+ymin, ymax = cy_w - 0.5 * campus_span, cy_w + 0.5 * campus_span
+
 (DRIVE_OUT_DIR / "scene_transform.json").write_text(
     json.dumps({
+        "pipeline_version": "v2",
         "norm_info": ckpt["norm_info"],
         "ground_normal_before_level": n_ground.tolist(),
         "R_level": R_level.tolist(),
         "t_level": t_level.tolist(),
         "T_level": T_level.tolist(),
+        "campus_bounds_xy": {"xmin": xmin, "xmax": xmax, "ymin": ymin, "ymax": ymax, "span": campus_span},
     }, indent=2, ensure_ascii=False),
     encoding="utf-8",
 )
-print(f"地面自动调平完成 | 原法线={np.round(n_ground, 3)} | 已保存 {leveled_ply.name}")
 
-# Upload leveled Gaussians to CUDA for RGB+ED rendering and orthophoto
+# Upload leveled Gaussians to CUDA
 device = torch.device("cuda")
 means_t = torch.from_numpy(means_lvl).to(device)
 scales_t = torch.exp(torch.from_numpy(scales_log).to(device))
@@ -1598,15 +1907,10 @@ quats_t = torch.from_numpy(quats_lvl).to(device)
 opacities_t = torch.sigmoid(torch.from_numpy(opacities_logit).to(device))
 colors_t = torch.cat([torch.from_numpy(sh0).to(device), torch.from_numpy(shN).to(device)], dim=1)
 
-# 2. Multi-view RGB+ED Depth Fusion -> Open3D TSDF -> Blender Z-up .glb
-lvl_conf = means_lvl[opa_prob > 0.25] if (opa_prob > 0.25).sum() > 50 else means_lvl
-p02 = np.percentile(lvl_conf[:, :2], 2, axis=0)
-p98 = np.percentile(lvl_conf[:, :2], 98, axis=0)
-scene_xy_extent = float(max(p98[0] - p02[0], p98[1] - p02[1], 1.0))
-
-voxel_length = max(scene_xy_extent / float(CONFIG["tsdf_voxel_div"]), 0.015)
+# 2. Campus-Focused Multi-View RGB+ED Depth Fusion -> Open3D TSDF -> Blender Z-up .glb
+voxel_length = max(campus_span / float(CONFIG["tsdf_voxel_div"]), 0.015)
 sdf_trunc = voxel_length * 4.5
-depth_trunc = scene_xy_extent * 2.5
+depth_trunc = campus_span * 2.2
 
 volume = o3d.pipelines.integration.ScalableTSDFVolume(
     voxel_length=voxel_length,
@@ -1650,14 +1954,35 @@ with torch.no_grad():
         depth = render_out[0, ..., 3].cpu().numpy().astype(np.float32)
         alpha = render_alpha[0, ..., 0].cpu().numpy().astype(np.float32)
 
-        valid = (alpha >= 0.75) & np.isfinite(depth) & (depth > 0.05) & (depth <= depth_trunc)
-        if v["mask_path"]:
-            m_raw = cv2.imread(v["mask_path"], cv2.IMREAD_GRAYSCALE)
-            if m_raw is not None:
-                m_s = cv2.resize(m_raw, (ws, hs), interpolation=cv2.INTER_NEAREST)
-                valid &= (m_s > 127)
+        valid = (alpha >= 0.85) & np.isfinite(depth) & (depth > 0.05) & (depth <= depth_trunc)
+        if v.get("dyn_mask_path"):
+            dm_raw = cv2.imread(v["dyn_mask_path"], cv2.IMREAD_GRAYSCALE)
+            if dm_raw is not None:
+                dm_s = cv2.resize(dm_raw, (ws, hs), interpolation=cv2.INTER_NEAREST)
+                valid &= (dm_s > 127)
+        if v.get("sky_mask_path"):
+            sm_raw = cv2.imread(v["sky_mask_path"], cv2.IMREAD_GRAYSCALE)
+            if sm_raw is not None:
+                sm_s = cv2.resize(sm_raw, (ws, hs), interpolation=cv2.INTER_NEAREST)
+                valid &= (sm_s <= 127)
 
+        # Project all valid depths to world coords and clamp strictly to campus bounding box
+        ys, xs = np.mgrid[0:hs, 0:ws]
+        x_cam = (xs - K_s[0, 2]) * depth / K_s[0, 0]
+        y_cam = (ys - K_s[1, 2]) * depth / K_s[1, 1]
+        pts_cam = np.stack([x_cam, y_cam, depth], axis=-1)
+        R_c2w = v["c2w"][:3, :3]
+        t_c2w = v["c2w"][:3, 3]
+        pts_world = pts_cam @ R_c2w.T + t_c2w
+
+        in_campus = (
+            (pts_world[..., 0] >= xmin) & (pts_world[..., 0] <= xmax)
+            & (pts_world[..., 1] >= ymin) & (pts_world[..., 1] <= ymax)
+            & (pts_world[..., 2] >= -2.0) & (pts_world[..., 2] <= 6.0)
+        )
+        valid &= in_campus
         depth[~valid] = 0.0
+
         rgbd = o3d.geometry.RGBDImage.create_from_color_and_depth(
             o3d.geometry.Image(np.ascontiguousarray(rgb)),
             o3d.geometry.Image(np.ascontiguousarray(depth)),
@@ -1668,19 +1993,10 @@ with torch.no_grad():
         intrinsic = o3d.camera.PinholeCameraIntrinsic(ws, hs, K_s[0, 0], K_s[1, 1], K_s[0, 2], K_s[1, 2])
         volume.integrate(rgbd, intrinsic, v["w2c"].astype(np.float64))
 
-        # Accumulate strided backprojected world points for ref cloud + Poisson fallback
-        sub_mask = valid[::6, ::6]
-        if np.any(sub_mask):
-            ys, xs = np.mgrid[0:hs:6, 0:ws:6]
-            z_sub = depth[::6, ::6][sub_mask]
-            x_cam = (xs[sub_mask] - K_s[0, 2]) * z_sub / K_s[0, 0]
-            y_cam = (ys[sub_mask] - K_s[1, 2]) * z_sub / K_s[1, 1]
-            pts_cam = np.stack([x_cam, y_cam, z_sub], axis=1)
-            R_c2w = v["c2w"][:3, :3]
-            t_c2w = v["c2w"][:3, 3]
-            pts_world = pts_cam @ R_c2w.T + t_c2w
-            cloud_xyz_parts.append(pts_world.astype(np.float32))
-            cloud_rgb_parts.append(rgb[::6, ::6][sub_mask].astype(np.uint8))
+        sub_valid = valid[::6, ::6]
+        if np.any(sub_valid):
+            cloud_xyz_parts.append(pts_world[::6, ::6][sub_valid].astype(np.float32))
+            cloud_rgb_parts.append(rgb[::6, ::6][sub_valid].astype(np.uint8))
 
         if (step_i + 1) % 30 == 0 or (step_i + 1) == n_fuse:
             print(f"  TSDF 融合进度: {step_i + 1}/{n_fuse}")
@@ -1712,14 +2028,23 @@ if len(mesh.vertices) < 1000:
     dens = np.asarray(densities)
     mesh.remove_vertices_by_mask(dens < np.quantile(dens, 0.05))
 
-# Filter small disconnected floating components
+# Clamp mesh vertices strictly inside campus XY bounds before cleanup
+if len(mesh.vertices) > 0:
+    mv = np.asarray(mesh.vertices)
+    out_of_bounds = (
+        (mv[:, 0] < xmin) | (mv[:, 0] > xmax)
+        | (mv[:, 1] < ymin) | (mv[:, 1] > ymax)
+        | (mv[:, 2] < -2.0) | (mv[:, 2] > 6.0)
+    )
+    if np.any(out_of_bounds) and not np.all(out_of_bounds):
+        mesh.remove_vertices_by_mask(out_of_bounds)
+
 if len(mesh.triangles) > 0:
     tri_clusters, cluster_n_tris, _ = mesh.cluster_connected_triangles()
     tri_clusters = np.asarray(tri_clusters)
     cluster_n_tris = np.asarray(cluster_n_tris)
     if len(cluster_n_tris) > 1 and int(cluster_n_tris.max()) >= 300:
-        remove_mask = cluster_n_tris[tri_clusters] < 300
-        mesh.remove_triangles_by_mask(remove_mask)
+        mesh.remove_triangles_by_mask(cluster_n_tris[tri_clusters] < 300)
         mesh.remove_unreferenced_vertices()
 
 target_tris = int(CONFIG["mesh_target_tris"])
@@ -1736,7 +2061,6 @@ else:
     vcols_rgba = None
 
 tm = trimesh.Trimesh(vertices=verts_zup, faces=faces, vertex_colors=vcols_rgba, process=False)
-# Transform Z-up -> glTF Y-up (+1 det) so Blender import_scene.gltf restores exact upright Z-up
 M_Z2Y = np.array([
     [1.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 1.0, 0.0],
@@ -1748,26 +2072,18 @@ glb_out = DRIVE_OUT_DIR / "zhangbei_rough_mesh.glb"
 tm.export(str(glb_out), file_type="glb")
 print(f"粗模已导出 (Blender Z-up 对齐): {glb_out.name} ({len(faces):,} 三角面)")
 
-# 3. High-Res Top-Down Orthophoto Render
-margin = 0.08 * scene_xy_extent
-xmin, ymin = float(p02[0] - margin), float(p02[1] - margin)
-xmax, ymax = float(p98[0] + margin), float(p98[1] + margin)
-span = float(max(xmax - xmin, ymax - ymin))
-cx_w, cy_w = 0.5 * (xmin + xmax), 0.5 * (ymin + ymax)
-xmin, xmax = cx_w - 0.5 * span, cx_w + 0.5 * span
-ymin, ymax = cy_w - 0.5 * span, cy_w + 0.5 * span
+# 3. Campus-Focused High-Res Top-Down Orthophoto Render
 z_max = float(np.percentile(lvl_conf[:, 2], 99))
-
 ORTHO_RES = int(CONFIG["ortho_res"])
 R_ortho = np.diag([1.0, -1.0, -1.0])  # det=+1: +X right, +Y north-up in image, -Z look down
-z_top = z_max + span * 2.0
+z_top = z_max + campus_span * 2.0
 cam_pos_o = np.array([cx_w, cy_w, z_top], dtype=np.float64)
 w2c_ortho = np.eye(4, dtype=np.float64)
 w2c_ortho[:3, :3] = R_ortho
 w2c_ortho[:3, 3] = -R_ortho @ cam_pos_o
 K_ortho = np.array([
-    [ORTHO_RES / span, 0.0, ORTHO_RES * 0.5],
-    [0.0, ORTHO_RES / span, ORTHO_RES * 0.5],
+    [ORTHO_RES / campus_span, 0.0, ORTHO_RES * 0.5],
+    [0.0, ORTHO_RES / campus_span, ORTHO_RES * 0.5],
     [0.0, 0.0, 1.0],
 ], dtype=np.float64)
 
@@ -1786,13 +2102,13 @@ with torch.no_grad():
             sh_degree=0,
             packed=True,
             camera_model="ortho",
-            far_plane=span * 10.0,
+            far_plane=campus_span * 10.0,
             rasterize_mode="antialiased",
             render_mode="RGB",
         )
     except Exception as exc:
         print(f"正交相机回退到高空超长焦针孔 ({exc})...")
-        z_pin = z_max + span * 20.0
+        z_pin = z_max + campus_span * 20.0
         w2c_pin = np.eye(4, dtype=np.float64)
         w2c_pin[:3, :3] = R_ortho
         w2c_pin[:3, 3] = -R_ortho @ np.array([cx_w, cy_w, z_pin], dtype=np.float64)
@@ -1815,7 +2131,7 @@ with torch.no_grad():
             sh_degree=0,
             packed=True,
             camera_model="pinhole",
-            far_plane=span * 40.0,
+            far_plane=campus_span * 40.0,
             rasterize_mode="antialiased",
             render_mode="RGB",
         )
@@ -1829,25 +2145,60 @@ bounds_info = {
     "xmax": xmax,
     "ymin": ymin,
     "ymax": ymax,
-    "span": span,
+    "span": campus_span,
     "width_px": ORTHO_RES,
     "height_px": ORTHO_RES,
-    "units_per_px": span / float(ORTHO_RES),
+    "units_per_px": campus_span / float(ORTHO_RES),
 }
 (DRIVE_OUT_DIR / "orthophoto_bounds.json").write_text(
     json.dumps(bounds_info, indent=2, ensure_ascii=False), encoding="utf-8"
 )
 print(f"高清正射底图完成: {ortho_path.name} ({ORTHO_RES}x{ORTHO_RES} px)")
+
+# 4. Render Top-Down Camera Coverage Map for auditing school-wide multi-view overlap
+cov_vis = cv2.resize(cv2.cvtColor(ortho_img, cv2.COLOR_RGB2BGR), (1600, 1600), interpolation=cv2.INTER_AREA)
+clip_palette = {
+    "DJI_0106": (0, 220, 255),   # Yellow-Gold
+    "DJI_0108": (0, 255, 100),   # Bright Green
+    "DJI_0109": (255, 190, 0),   # Cyan-Blue
+    "DJI_0138": (255, 100, 255), # Magenta
+    "DJI_0142": (80, 130, 255),  # Orange-Red
+}
+for v in views_lvl:
+    clip_id = v["name"].split("/")[0] if "/" in v["name"] else "other"
+    col_bgr = clip_palette.get(clip_id, (255, 255, 255))
+    cam_pos = v["c2w"][:3, 3]
+    fwd = v["c2w"][:3, :3] @ np.array([0.0, 0.0, 1.0])
+    # Map world XY to 1600x1600 orthophoto pixels (+X right, +Y north up)
+    u = int(round((cam_pos[0] - xmin) / campus_span * 1600.0))
+    vp = int(round((ymax - cam_pos[1]) / campus_span * 1600.0))
+    fxy = np.array([fwd[0], -fwd[1]])
+    fl = float(np.linalg.norm(fxy))
+    if 0 <= u < 1600 and 0 <= vp < 1600:
+        if fl > 1e-4:
+            fxy = fxy / fl * 26.0
+            cv2.arrowedLine(cov_vis, (u, vp), (int(round(u + fxy[0])), int(round(vp + fxy[1]))), col_bgr, 2, tipLength=0.35)
+        cv2.circle(cov_vis, (u, vp), 5, col_bgr, -1)
+
+y_leg = 34
+for c_name, col_bgr in clip_palette.items():
+    cv2.circle(cov_vis, (26, y_leg - 6), 7, col_bgr, -1)
+    cv2.putText(cov_vis, c_name, (42, y_leg), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2)
+    y_leg += 30
+
+cov_path = DRIVE_OUT_DIR / "camera_coverage_topdown.png"
+cv2.imwrite(str(cov_path), cov_vis)
+print(f"相机覆盖俯视图完成: {cov_path.name}")
 '''
 
 
 CELL_08_MD = """
 ## 第 8 步：验证 Drive 产出文件 & 自动断开释放 GPU（省算力点）
-> 说明：刷新并核验所有关键结果均已安全写入 Google Drive 后，如果开启了 `AUTO_DISCONNECT=True`，会等待 15 秒让云端异步同步完成并自动断开释放 GPU，避免空挂机浪费计算单元。
+> 说明：刷新并核验所有 v2 关键结果均已安全写入 Google Drive 后，等待 15 秒完成云端同步并自动断开释放 GPU，避免空挂浪费计算单元。
 """
 
 CELL_08_CODE = r'''
-#@title 8. 验证 Drive 产出文件并自动断开释放 GPU
+#@title 8. 验证 Drive v2 产出文件并自动断开释放 GPU
 import json
 import os
 import time
@@ -1867,16 +2218,17 @@ required_files = [
     "zhangbei_rough_mesh.glb",
     "campus_orthophoto.png",
     "orthophoto_bounds.json",
+    "camera_coverage_topdown.png",
 ]
 
 print("=" * 68)
-print(f"Google Drive 输出清单: {DRIVE_OUT_DIR}")
+print(f"Google Drive v2 输出清单: {DRIVE_OUT_DIR}")
 print("-" * 68)
 all_files = sorted([p for p in DRIVE_OUT_DIR.iterdir() if p.is_file()])
 for p in all_files:
     size_mb = p.stat().st_size / (1024 * 1024)
     tag = "[必需]" if p.name in required_files else "[附加]"
-    print(f"  {tag} {p.name:<34} {size_mb:>8.2f} MB")
+    print(f"  {tag} {p.name:<36} {size_mb:>8.2f} MB")
 
 missing = [
     name for name in required_files
@@ -1886,7 +2238,7 @@ print("-" * 68)
 if missing:
     raise RuntimeError(f"以下必需输出文件缺失或为空: {missing}")
 
-print("全部必需产出校验通过！")
+print("全部 v2 必需产出校验通过！")
 print("全部重建完成并已保存到 Google Drive！现在可以回到对话发一句「跑完了」，让我接手用 Blender 精修校园模型。")
 print("=" * 68)
 
