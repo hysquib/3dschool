@@ -18,91 +18,12 @@ from config import (
     point_in_rect_list,
 )
 from geo_utils import BMeshBuilder, ensure_collection, link_object
-
-
-def _make_poplar_mesh(M):
-    b = BMeshBuilder()
-    # Tapered trunk with whitewashed lime lower section
-    b.add_cylinder(0.0, 0.0, 3.1, 0.24, 0.11, 6.2, 8, M['bark_whitewash'])
-    # Side branches
-    for ang_d, bz, bl in [(30, 5.2, 1.8), (150, 5.8, 1.7), (260, 6.4, 1.6)]:
-        a = math.radians(ang_d)
-        b.add_cylinder(math.cos(a) * 0.45, math.sin(a) * 0.45, bz, 0.08, 0.04, bl, 6,
-                       M['bark_plain'], rot_y=0.55, rot_z=a)
-    # 7 overlapping lush organic summer poplar leaf clusters forming columnar canopy
-    clusters = [
-        (0.0, 0.0, 6.6, 1.85, 1.45),
-        (0.55, 0.35, 7.6, 1.65, 1.30),
-        (-0.52, -0.32, 7.9, 1.60, 1.25),
-        (-0.35, 0.55, 8.8, 1.50, 1.20),
-        (0.45, -0.45, 9.2, 1.45, 1.15),
-        (0.0, 0.10, 10.2, 1.25, 1.10),
-        (0.05, -0.05, 11.2, 0.92, 0.90),
-    ]
-    for ci, (cx, cy, cz, rx, rz) in enumerate(clusters):
-        b.add_foliage_cluster(cx, cy, cz, rx, rx * 0.92, rz, M['foliage_poplar'], subdivisions=2, jitter=0.14, seed=10 + ci)
-    obj = b.to_object('Proto_Poplar_Temp', ensure_collection('11_Summer_Vegetation_Props'))
-    mesh = obj.data
-    bpy.data.objects.remove(obj, do_unlink=True)
-    return mesh
-
-
-def _make_willow_mesh(M):
-    b = BMeshBuilder()
-    b.add_cylinder(0.0, 0.0, 2.2, 0.28, 0.14, 4.4, 8, M['bark_plain'])
-    for ang_d in (0, 110, 230):
-        a = math.radians(ang_d)
-        b.add_cylinder(math.cos(a) * 0.65, math.sin(a) * 0.65, 4.0, 0.11, 0.05, 2.1, 6,
-                       M['bark_plain'], rot_y=0.65, rot_z=a)
-    clusters = [
-        (0.0, 0.0, 5.2, 2.35, 1.35),
-        (1.3, 0.8, 4.5, 1.70, 1.45),
-        (-1.2, 1.0, 4.7, 1.70, 1.40),
-        (-0.8, -1.4, 4.4, 1.75, 1.45),
-        (1.0, -1.2, 4.6, 1.65, 1.35),
-        (0.2, 0.1, 6.4, 1.90, 1.20),
-    ]
-    for ci, (cx, cy, cz, rx, rz) in enumerate(clusters):
-        b.add_foliage_cluster(cx, cy, cz, rx, rx * 0.92, rz, M['foliage_willow'], subdivisions=2, jitter=0.16, seed=30 + ci)
-    obj = b.to_object('Proto_Willow_Temp', ensure_collection('11_Summer_Vegetation_Props'))
-    mesh = obj.data
-    bpy.data.objects.remove(obj, do_unlink=True)
-    return mesh
-
-
-def _make_pine_mesh(M):
-    b = BMeshBuilder()
-    b.add_cylinder(0.0, 0.0, 2.5, 0.22, 0.10, 5.0, 7, M['bark_plain'])
-    # Tiered ruffled evergreen bough clusters
-    tiers = [
-        (0.0, 0.0, 3.3, 2.05, 1.10),
-        (0.45, 0.35, 4.2, 1.60, 0.95),
-        (-0.42, -0.30, 4.7, 1.60, 0.95),
-        (0.0, 0.0, 5.5, 1.50, 1.05),
-        (-0.25, 0.30, 6.3, 1.20, 0.88),
-        (0.0, 0.0, 7.1, 0.88, 0.95),
-    ]
-    for ci, (cx, cy, cz, rx, rz) in enumerate(tiers):
-        b.add_foliage_cluster(cx, cy, cz, rx, rx * 0.95, rz, M['foliage_pine'], subdivisions=2, jitter=0.15, seed=60 + ci)
-    obj = b.to_object('Proto_Pine_Temp', ensure_collection('11_Summer_Vegetation_Props'))
-    mesh = obj.data
-    bpy.data.objects.remove(obj, do_unlink=True)
-    return mesh
-
-
-def _make_shrub_mesh(M, mat_key='foliage_shrub'):
-    b = BMeshBuilder()
-    for ci, (cx, cy, cz, r, h) in enumerate([
-        (0.0, 0.0, 0.52, 0.90, 0.62),
-        (0.45, 0.25, 0.44, 0.70, 0.50),
-        (-0.42, -0.22, 0.46, 0.68, 0.52),
-        (-0.20, 0.42, 0.40, 0.62, 0.46),
-    ]):
-        b.add_foliage_cluster(cx, cy, cz, r, r * 0.90, h, M[mat_key], subdivisions=2, jitter=0.14, seed=90 + ci)
-    obj = b.to_object(f'Proto_{mat_key}_Temp', ensure_collection('11_Summer_Vegetation_Props'))
-    mesh = obj.data
-    bpy.data.objects.remove(obj, do_unlink=True)
-    return mesh
+from tree_builder import (
+    build_pine_mesh,
+    build_poplar_mesh,
+    build_shrub_mesh,
+    build_willow_mesh,
+)
 
 
 def _make_streetlamp_mesh(M):
@@ -163,10 +84,10 @@ def _make_ebike_mesh(M, color_key):
     return mesh
 
 
-def _instance(name, mesh, x, y, z, rot_z=0.0, scale=(1.0, 1.0, 1.0), col=None):
+def _instance(name, mesh, x, y, z, rot_x=0.0, rot_y=0.0, rot_z=0.0, scale=(1.0, 1.0, 1.0), col=None):
     obj = bpy.data.objects.new(name, mesh)
     obj.location = (x, y, z)
-    obj.rotation_euler = (0.0, 0.0, rot_z)
+    obj.rotation_euler = (rot_x, rot_y, rot_z)
     obj.scale = scale
     link_object(obj, col)
     return obj
@@ -176,11 +97,11 @@ def build_vegetation_props(M):
     col = ensure_collection('11_Summer_Vegetation_Props')
     rng = random.Random(2026)
 
-    poplar_mesh = _make_poplar_mesh(M)
-    willow_mesh = _make_willow_mesh(M)
-    pine_mesh = _make_pine_mesh(M)
-    shrub_mesh = _make_shrub_mesh(M, 'foliage_shrub')
-    yshrub_mesh = _make_shrub_mesh(M, 'foliage_shrub_yellow')
+    poplar_meshes = [build_poplar_mesh(M, i) for i in range(3)]
+    willow_meshes = [build_willow_mesh(M, i) for i in range(2)]
+    pine_meshes = [build_pine_mesh(M, i) for i in range(3)]
+    shrub_meshes = [build_shrub_mesh(M, 'foliage_shrub_card', i) for i in range(2)]
+    yshrub_meshes = [build_shrub_mesh(M, 'foliage_yshrub_card', i) for i in range(2)]
     lamp_mesh = _make_streetlamp_mesh(M)
     bollard_mesh = _make_bollard_mesh(M)
 
@@ -219,11 +140,27 @@ def build_vegetation_props(M):
         if not force and not can_place(x, y, min_sep=3.8, allow_hill=allow_hill):
             return
         z = get_terrain_height(x, y)
-        mesh = {'poplar': poplar_mesh, 'willow': willow_mesh, 'pine': pine_mesh,
-                'shrub': shrub_mesh, 'yshrub': yshrub_mesh}[kind]
-        sc = rng.uniform(0.84, 1.16)
-        _instance(f'Tree_{kind}_{len(placed_xy):04d}', mesh, x, y, z,
-                  rot_z=rng.uniform(0, math.tau), scale=(sc, sc, sc * rng.uniform(0.92, 1.10)), col=col)
+        mesh_pool = {
+            'poplar': poplar_meshes,
+            'willow': willow_meshes,
+            'pine': pine_meshes,
+            'shrub': shrub_meshes,
+            'yshrub': yshrub_meshes,
+        }[kind]
+        mesh = rng.choice(mesh_pool)
+        sc = rng.uniform(0.86, 1.15)
+        _instance(
+            f'Tree_{kind}_{len(placed_xy):04d}',
+            mesh,
+            x,
+            y,
+            z,
+            rot_x=rng.uniform(-0.03, 0.03),
+            rot_y=rng.uniform(-0.03, 0.03),
+            rot_z=rng.uniform(0, math.tau),
+            scale=(sc, sc, sc * rng.uniform(0.93, 1.09)),
+            col=col,
+        )
         placed_xy.append((x, y))
 
     # 1. Formal Ceremonial Avenues: West-East Reflecting Canal Promenade & South-North Axis
@@ -249,14 +186,24 @@ def build_vegetation_props(M):
     # 2. Lakeside Willows & Island Trees around Siyuan Lake (IMG_20250822_143250)
     lake_willows = [
         (114, 16), (118, -6), (126, -24), (120, 35), (148, 50), (168, 52), (188, 46),
-        (202, 26), (199, -2), (150.5, 28.5), (165.0, 27.5),
+        (202, 26), (199, -2), (150.2, 21.8), (165.4, 26.8),
     ]
     for wx, wy in lake_willows:
         on_island = 148 <= wx <= 168 and 18 <= wy <= 32
         z_w = 0.96 if on_island else get_terrain_height(wx, wy)
-        sc = 0.75 if on_island else rng.uniform(0.88, 1.12)
-        _instance(f'Willow_{wx}_{wy}', willow_mesh, wx, wy, z_w,
-                  rot_z=rng.uniform(0, math.tau), scale=(sc, sc, sc), col=col)
+        sc = 0.68 if on_island else rng.uniform(0.88, 1.12)
+        _instance(
+            f'Willow_{wx}_{wy}',
+            rng.choice(willow_meshes),
+            wx,
+            wy,
+            z_w,
+            rot_x=rng.uniform(-0.03, 0.03),
+            rot_y=rng.uniform(-0.03, 0.03),
+            rot_z=rng.uniform(0, math.tau),
+            scale=(sc, sc, sc),
+            col=col,
+        )
         placed_xy.append((wx, wy))
 
     # 3. Lush Wooded Summer Hillsides (Southern & Eastern Ridges of 展望山)

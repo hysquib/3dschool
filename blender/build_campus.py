@@ -90,7 +90,7 @@ def _setup_lighting_and_render(col):
     scene.cycles.diffuse_bounces = 2
     scene.cycles.glossy_bounces = 2
     scene.cycles.transmission_bounces = 4
-    scene.cycles.transparent_max_bounces = 4
+    scene.cycles.transparent_max_bounces = 24
     enum_items = [it.identifier for it in scene.cycles.bl_rna.properties['denoiser'].enum_items]
     if 'OPENIMAGEDENOISE' in enum_items:
         scene.cycles.use_denoising = True

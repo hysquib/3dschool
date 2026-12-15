@@ -6,6 +6,7 @@ Run with /usr/bin/python3 (uses Pillow + NumPy + system Noto CJK fonts).
 """
 import math
 import os
+import random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -582,25 +583,120 @@ def generate_surfaces():
     nmap[..., 2] = 248
     save_img(Image.fromarray(nmap), 'water_normal.png')
 
-    # Tree bark + whitewashed lower trunk bark (512x512, IMG_5976)
-    bn = make_tiled_noise(512, 512, scale=4, seed=250)
-    bark = np.zeros((512, 512, 3), dtype=np.float32)
-    for x in range(512):
-        stripe = math.sin(x * 0.25) * 10
-        bark[:, x, 0] = 94 + bn[:, x] * 36 + stripe
-        bark[:, x, 1] = 80 + bn[:, x] * 30 + stripe * 0.8
-        bark[:, x, 2] = 66 + bn[:, x] * 24 + stripe * 0.6
-    save_img(Image.fromarray(np.clip(bark, 0, 255).astype(np.uint8)), 'bark_albedo.png')
+    # Tree bark (deeply fissured northern deciduous bark) + whitewashed lower trunk + pine + boxwood hedge (512x512)
+    b_coarse = make_tiled_noise(512, 512, scale=8, seed=250)
+    # Vertically stretched fissure noise
+    rng_b = np.random.default_rng(251)
+    small_v = rng_b.uniform(0.0, 1.0, (48, 256)).astype(np.float32)
+    fissure_long = np.asarray(
+        Image.fromarray((small_v * 255).astype(np.uint8)).resize((512, 512), Image.Resampling.BICUBIC),
+        dtype=np.float32,
+    ) / 255.0
+    small_v2 = rng_b.uniform(0.0, 1.0, (96, 320)).astype(np.float32)
+    fissure_med = np.asarray(
+        Image.fromarray((small_v2 * 255).astype(np.uint8)).resize((512, 512), Image.Resampling.BICUBIC),
+        dtype=np.float32,
+    ) / 255.0
+    grain_fine = make_tiled_noise(512, 512, scale=2, seed=252)
 
+    # Combine anisotropic vertical fissures with subtle horizontal lenticel striations
+    ridge = np.clip(fissure_long * 0.52 + fissure_med * 0.30 + grain_fine * 0.18, 0.0, 1.0)
+    # Sharpen dark bark crevices via non-linear curve
+    crack = np.clip((ridge - 0.32) / 0.56, 0.0, 1.0)
+    crack_smooth = crack * crack * (3.0 - 2.0 * crack)
+    bark_h = np.clip(crack_smooth * 0.78 + b_coarse * 0.22, 0.0, 1.0)
+
+    bark = np.zeros((512, 512, 3), dtype=np.float32)
+    # Dark crevices ~(46, 40, 34) -> ridges ~(122, 104, 86)
+    bark[..., 0] = 46.0 + bark_h * 76.0 + (grain_fine - 0.5) * 14.0
+    bark[..., 1] = 40.0 + bark_h * 64.0 + (grain_fine - 0.5) * 12.0
+    bark[..., 2] = 34.0 + bark_h * 52.0 + (grain_fine - 0.5) * 10.0
+
+    # Add subtle thin organic lenticel streaks (no flat wide ovals)
+    for ki in range(42):
+        kx = int(rng_b.integers(10, 502))
+        ky = int(rng_b.integers(10, 502))
+        kw = int(rng_b.integers(8, 22))
+        bark[max(0, ky - 1):min(512, ky + 1), max(0, kx - kw):min(512, kx + kw), :] *= 0.72
+    bark_img_pil = Image.fromarray(np.clip(bark, 0, 255).astype(np.uint8))
+    bark_bump_img = Image.fromarray(np.clip(35.0 + bark_h * 200.0, 0, 255).astype(np.uint8), 'L')
+    bark = np.asarray(bark_img_pil, dtype=np.float32)
+    save_img(bark_img_pil, 'bark_albedo.png')
+    save_img(bark_bump_img, 'bark_bump.png')
+
+    # Whitewashed lower trunk bark (~bottom 28%: PIL y in [368..512], Blender V in [0..0.28])
     ww_bark = bark.copy()
-    # Bottom 38% (V near 0 => bottom rows of image in PIL are y in [318..512])
-    cutoff = 318
-    for y in range(cutoff, 512):
-        alpha = np.clip((y - cutoff) / 14.0 + bn[y, :] * 0.35, 0.0, 1.0)
-        ww_bark[y, :, 0] = bark[y, :, 0] * (1.0 - alpha) + 232.0 * alpha
-        ww_bark[y, :, 1] = bark[y, :, 1] * (1.0 - alpha) + 230.0 * alpha
-        ww_bark[y, :, 2] = bark[y, :, 2] * (1.0 - alpha) + 224.0 * alpha
+    xs_ww = np.arange(512, dtype=np.float32)
+    edge_wave = (np.sin(xs_ww * 0.049) * 5.0 + np.cos(xs_ww * 0.123) * 3.0)
+    for y in range(345, 512):
+        cutoff_x = 368.0 + edge_wave + (grain_fine[y, :] - 0.5) * 14.0
+        lime_mask = np.clip((y - cutoff_x) / 10.0, 0.0, 1.0)
+        chalk_tex = 224.0 + bark_h[y, :] * 16.0 + (grain_fine[y, :] - 0.5) * 10.0
+        lime_r = chalk_tex * 0.99
+        lime_g = chalk_tex * 0.98
+        lime_b = chalk_tex * 0.94
+        if y >= 496:
+            soil_a = np.clip((y - 496) / 16.0 * (0.45 + 0.35 * b_coarse[y, :]), 0.0, 0.72)
+            lime_r = lime_r * (1.0 - soil_a) + 128.0 * soil_a
+            lime_g = lime_g * (1.0 - soil_a) + 112.0 * soil_a
+            lime_b = lime_b * (1.0 - soil_a) + 92.0 * soil_a
+        alpha = lime_mask * np.clip(0.84 + 0.14 * bark_h[y, :], 0.0, 0.98)
+        ww_bark[y, :, 0] = bark[y, :, 0] * (1.0 - alpha) + lime_r * alpha
+        ww_bark[y, :, 1] = bark[y, :, 1] * (1.0 - alpha) + lime_g * alpha
+        ww_bark[y, :, 2] = bark[y, :, 2] * (1.0 - alpha) + lime_b * alpha
     save_img(Image.fromarray(np.clip(ww_bark, 0, 255).astype(np.uint8)), 'bark_whitewash_albedo.png')
+
+    # Chinese oil-pine (油松) reddish-brown plated scaly bark (pure organic multi-octave ridges, 512x512)
+    pine_plate = np.clip(fissure_long * 0.42 + fissure_med * 0.36 + b_coarse * 0.22, 0.0, 1.0)
+    pine_mask = np.clip((pine_plate - 0.34) / 0.36, 0.0, 1.0)
+    pine_mask = pine_mask * pine_mask * (3.0 - 2.0 * pine_mask)
+    pbark = np.zeros((512, 512, 3), dtype=np.float32)
+    pbark[..., 0] = 40.0 + pine_mask * 102.0 + (grain_fine - 0.5) * 18.0
+    pbark[..., 1] = 27.0 + pine_mask * 58.0 + (grain_fine - 0.5) * 12.0
+    pbark[..., 2] = 22.0 + pine_mask * 38.0 + (grain_fine - 0.5) * 10.0
+    save_img(Image.fromarray(np.clip(pbark, 0, 255).astype(np.uint8)), 'bark_pine_albedo.png')
+
+    # Seamless dense boxwood hedge mosaic (512x512) for manicured hedges
+    h_img = Image.new('RGB', (512, 512), (24, 54, 20))
+    h_bump = Image.new('L', (512, 512), 50)
+    hd = ImageDraw.Draw(h_img)
+    hbd = ImageDraw.Draw(h_bump)
+    rng_h = np.random.default_rng(260)
+    for layer_idx, (count, r_min, r_max, col_base, b_val) in enumerate([
+        (750, 7, 13, (28, 64, 22), 95),
+        (800, 6, 11, (46, 94, 32), 160),
+        (650, 5, 10, (68, 122, 42), 220),
+    ]):
+        for _ in range(count):
+            cx = float(rng_h.uniform(0, 512))
+            cy = float(rng_h.uniform(0, 512))
+            ang = float(rng_h.uniform(0, math.tau))
+            l_len = float(rng_h.uniform(r_min, r_max))
+            l_wid = l_len * float(rng_h.uniform(0.48, 0.68))
+            ca, sa = math.cos(ang), math.sin(ang)
+            dv = int(rng_h.integers(-8, 10))
+            col = (
+                max(0, min(255, col_base[0] + dv)),
+                max(0, min(255, col_base[1] + dv + 2)),
+                max(0, min(255, col_base[2] + dv // 2)),
+            )
+            bv = max(20, min(255, b_val + dv * 2))
+            pts = [
+                (0.0, -l_len * 0.55),
+                (l_wid * 0.65, -l_len * 0.15),
+                (l_wid * 0.55, l_len * 0.35),
+                (0.0, l_len * 0.60),
+                (-l_wid * 0.55, l_len * 0.35),
+                (-l_wid * 0.65, -l_len * 0.15),
+            ]
+            for ox in (-512, 0, 512):
+                for oy in (-512, 0, 512):
+                    if -20 <= cx + ox <= 532 and -20 <= cy + oy <= 532:
+                        poly = [(cx + ox + px * ca - py * sa, cy + oy + px * sa + py * ca) for px, py in pts]
+                        hd.polygon(poly, fill=col)
+                        hbd.polygon(poly, fill=bv)
+    save_img(h_img, 'hedge_foliage_albedo.png')
+    save_img(h_bump.filter(ImageFilter.GaussianBlur(0.8)), 'hedge_foliage_bump.png')
 
     # SW Parking lot asphalt with white stalls (1024x1024)
     p_asph = Image.fromarray(np.clip(asph, 0, 255).astype(np.uint8))
@@ -612,12 +708,534 @@ def generate_surfaces():
     save_img(p_asph, 'parking_lot_albedo.png')
 
 
+def _dilate_rgba_rgb(rgba_arr, iterations=14):
+    """
+    Propagates RGB from crisp opaque pixels outward into transparent pixels while
+    snapping alpha to clean binary cutout (>=120 -> 255, else 0) so Cycles, EEVEE,
+    glTF, and FBX show zero dark/white mipmap fringes.
+    """
+    arr = rgba_arr.copy()
+    alpha = arr[..., 3]
+    alpha_bin = np.where(alpha >= 120, 255, 0).astype(np.uint8)
+    valid = alpha >= 190
+    if not np.any(valid):
+        valid = alpha_bin > 0
+    rgb = arr[..., :3].astype(np.float32)
+    for _ in range(iterations):
+        if np.all(valid):
+            break
+        sum_rgb = np.zeros_like(rgb)
+        cnt = np.zeros(valid.shape, dtype=np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                sv = np.roll(np.roll(valid, dy, axis=0), dx, axis=1)
+                sr = np.roll(np.roll(rgb, dy, axis=0), dx, axis=1)
+                if dy == 1:
+                    sv[0, :] = False
+                elif dy == -1:
+                    sv[-1, :] = False
+                if dx == 1:
+                    sv[:, 0] = False
+                elif dx == -1:
+                    sv[:, -1] = False
+                sum_rgb += np.where(sv[..., None], sr, 0.0)
+                cnt += sv.astype(np.float32)
+        fill = (~valid) & (cnt > 0)
+        if not np.any(fill):
+            break
+        rgb[fill] = sum_rgb[fill] / cnt[fill, None]
+        valid = valid | fill
+    out = np.empty_like(arr)
+    out[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    out[..., 3] = alpha_bin
+    return out
+
+
+def _make_normal_from_rgb(nx, ny, nz):
+    """Packs tangent-space unit normal vectors into uint8 RGB (background=(128,128,255))."""
+    length = np.maximum(np.sqrt(nx * nx + ny * ny + nz * nz), 1e-6)
+    nx, ny, nz = nx / length, ny / length, nz / length
+    out = np.zeros((*nx.shape, 3), dtype=np.uint8)
+    out[..., 0] = np.clip((nx * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+    out[..., 1] = np.clip((ny * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+    out[..., 2] = np.clip((nz * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+    return out
+
+
+def _normal_to_rgb_tuple(nx, ny, nz):
+    l = max(1e-6, math.sqrt(nx * nx + ny * ny + nz * nz))
+    return (
+        int(max(0, min(255, ((nx / l) * 0.5 + 0.5) * 255.0))),
+        int(max(0, min(255, ((ny / l) * 0.5 + 0.5) * 255.0))),
+        int(max(0, min(255, ((nz / l) * 0.5 + 0.5) * 255.0))),
+    )
+
+
+def _dilate_normal_rgb(norm_arr, alpha_bin, iterations=12):
+    """Dilates leaf tangent normals outward past alpha edge, keeping interior sharp."""
+    valid = alpha_bin > 0
+    rgb = norm_arr.astype(np.float32)
+    for _ in range(iterations):
+        sum_rgb = np.zeros_like(rgb)
+        cnt = np.zeros(valid.shape, dtype=np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                sv = np.roll(np.roll(valid, dy, axis=0), dx, axis=1)
+                sr = np.roll(np.roll(rgb, dy, axis=0), dx, axis=1)
+                if dy == 1:
+                    sv[0, :] = False
+                elif dy == -1:
+                    sv[-1, :] = False
+                if dx == 1:
+                    sv[:, 0] = False
+                elif dx == -1:
+                    sv[:, -1] = False
+                sum_rgb += np.where(sv[..., None], sr, 0.0)
+                cnt += sv.astype(np.float32)
+        fill = (~valid) & (cnt > 0)
+        if not np.any(fill):
+            break
+        rgb[fill] = sum_rgb[fill] / cnt[fill, None]
+        valid = valid | fill
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def _draw_quad_curve(draw_rgb, draw_a, draw_n, pts, w0, w1, rgb_col, norm_col=(128, 128, 255)):
+    """Draws a tapered polyline stem/twig onto RGB, alpha mask, and normal canvases."""
+    n = len(pts)
+    for i in range(n - 1):
+        t = i / max(1, n - 1)
+        w = max(2, int(round(w0 * (1.0 - t) + w1 * t)))
+        p0, p1 = pts[i], pts[i + 1]
+        draw_rgb.line([p0, p1], fill=rgb_col, width=w)
+        draw_a.line([p0, p1], fill=255, width=w)
+        draw_n.line([p0, p1], fill=norm_col, width=w)
+        r = w * 0.5
+        draw_rgb.ellipse([p1[0] - r, p1[1] - r, p1[0] + r, p1[1] + r], fill=rgb_col)
+        draw_a.ellipse([p1[0] - r, p1[1] - r, p1[0] + r, p1[1] + r], fill=255)
+        draw_n.ellipse([p1[0] - r, p1[1] - r, p1[0] + r, p1[1] + r], fill=norm_col)
+
+
+def _make_sprig_quadrant_canvas(bg_rgb):
+    """Creates 2x supersampled (1024x1024) RGB, Alpha, and Normal canvases for crisp leaf edges."""
+    S = 1024
+    rgb = Image.new('RGB', (S, S), bg_rgb)
+    alpha = Image.new('L', (S, S), 0)
+    norm = Image.new('RGB', (S, S), (128, 128, 255))
+    return rgb, alpha, norm, ImageDraw.Draw(rgb), ImageDraw.Draw(alpha), ImageDraw.Draw(norm)
+
+
+def _finalize_quadrant(rgb, alpha, norm):
+    Q = 512
+    rgb_s = rgb.resize((Q, Q), Image.Resampling.LANCZOS)
+    alpha_s = alpha.resize((Q, Q), Image.Resampling.BILINEAR)
+    norm_s = norm.resize((Q, Q), Image.Resampling.BILINEAR)
+    rgba = np.dstack([np.asarray(rgb_s, dtype=np.uint8), np.asarray(alpha_s, dtype=np.uint8)])
+    rgba_clean = _dilate_rgba_rgb(rgba, iterations=14)
+    norm_clean = _dilate_normal_rgb(np.asarray(norm_s, dtype=np.uint8), rgba_clean[..., 3], iterations=12)
+    return rgba_clean, norm_clean
+
+
+def _draw_poplar_leaf(drgb, da, dn, bx, by, angle, length, width, col_l, col_r, vein_col, stem_col, tilt_xy, anchor_xy=None):
+    """Draws an ovate-deltoid serrated poplar leaf with attached petiole, V-fold shading, and midrib."""
+    ca, sa = math.cos(angle), math.sin(angle)
+    def tf(u, v):
+        return (bx + (-u * width) * sa + (v * length) * ca,
+                by + (u * width) * ca + (v * length) * sa)
+
+    # Petiole directly from twig node to leaf blade base so zero leaves float disconnected
+    p_pet0 = anchor_xy if anchor_xy is not None else (bx, by)
+    p_pet1 = tf(0.0, 0.14)
+    drgb.line([p_pet0, p_pet1], fill=stem_col, width=4)
+    da.line([p_pet0, p_pet1], fill=255, width=4)
+
+    left_pts = [
+        tf(0.0, 0.10), tf(-0.25, 0.12), tf(-0.48, 0.24), tf(-0.54, 0.36),
+        tf(-0.45, 0.44), tf(-0.50, 0.54), tf(-0.36, 0.66), tf(-0.25, 0.78),
+        tf(-0.11, 0.90), tf(0.0, 1.00),
+    ]
+    right_pts = [
+        tf(0.0, 0.10), tf(0.25, 0.12), tf(0.48, 0.24), tf(0.54, 0.36),
+        tf(0.45, 0.44), tf(0.50, 0.54), tf(0.36, 0.66), tf(0.25, 0.78),
+        tf(0.11, 0.90), tf(0.0, 1.00),
+    ]
+    tx, ty = tilt_xy
+    px, py = -sa, ca
+    n_l = _normal_to_rgb_tuple(tx - px * 0.38, ty - py * 0.38, 1.0)
+    n_r = _normal_to_rgb_tuple(tx + px * 0.38, ty + py * 0.38, 1.0)
+
+    drgb.polygon(left_pts, fill=col_l)
+    drgb.polygon(right_pts, fill=col_r)
+    da.polygon(left_pts + list(reversed(right_pts)), fill=255)
+    dn.polygon(left_pts, fill=n_l)
+    dn.polygon(right_pts, fill=n_r)
+
+    drgb.line([tf(0.0, 0.12), tf(0.0, 0.90)], fill=vein_col, width=3)
+    drgb.line([tf(0.0, 0.34), tf(-0.28, 0.52)], fill=vein_col, width=2)
+    drgb.line([tf(0.0, 0.38), tf(0.28, 0.56)], fill=vein_col, width=2)
+
+
+def _build_poplar_quadrant(qi, rng):
+    rgb, alpha, norm, drgb, da, dn = _make_sprig_quadrant_canvas((52, 92, 34))
+    tone_shift = [(0, 2, 0), (12, 14, 4), (-14, -18, -6), (6, 10, 2)][qi]
+    twig_count = [7, 6, 7, 6][qi]
+    leaves_total = [110, 96, 118, 100][qi]
+    stem_col = (78, 70, 44)
+    stem_hi = (92, 82, 50)
+
+    branch_nodes = []
+    main_stem = [(512 + rng.uniform(-12, 12), 996 - i * 105) for i in range(7)]
+    for i in range(1, 7):
+        main_stem[i] = (main_stem[i - 1][0] + rng.uniform(-38, 38), main_stem[i][1])
+    _draw_quad_curve(drgb, da, dn, main_stem, 17, 6, stem_col)
+    for k in range(len(main_stem) - 1):
+        branch_nodes.append((main_stem[k + 1][0], main_stem[k + 1][1], -math.pi * 0.5 + rng.uniform(-0.35, 0.35)))
+
+    for bi in range(twig_count):
+        base_idx = min(len(main_stem) - 2, 1 + bi % 5)
+        bx0, by0 = main_stem[base_idx]
+        side = -1.0 if bi % 2 == 0 else 1.0
+        ang0 = -math.pi * 0.5 + side * rng.uniform(0.35, 0.96)
+        bpts = [(bx0, by0)]
+        cx, cy = bx0, by0
+        seg_l = rng.uniform(76, 112)
+        for s in range(4):
+            ang_s = ang0 + side * (-0.06 * s) + rng.uniform(-0.18, 0.18)
+            cx = max(165, min(859, cx + math.cos(ang_s) * seg_l))
+            cy = max(145, min(880, cy + math.sin(ang_s) * seg_l))
+            bpts.append((cx, cy))
+            branch_nodes.append((cx, cy, ang_s))
+            # Interpolated sub-nodes along twig for denser attachment
+            mx, my = 0.5 * (bpts[-2][0] + cx), 0.5 * (bpts[-2][1] + cy)
+            branch_nodes.append((mx, my, ang_s))
+        _draw_quad_curve(drgb, da, dn, bpts, 10, 4, stem_hi if bi % 2 else stem_col)
+
+    leaf_specs = []
+    for li in range(leaves_total):
+        nx, ny, nang = branch_nodes[li % len(branch_nodes)]
+        off_d = rng.uniform(4, 34)
+        ang = nang + rng.uniform(-1.45, 1.45)
+        lx = max(140, min(884, nx + math.cos(ang) * off_d))
+        ly = max(125, min(870, ny + math.sin(ang) * off_d))
+        layer = 0 if li < leaves_total * 0.30 else (1 if li < leaves_total * 0.70 else 2)
+        height_norm = 1.0 - (ly / 1024.0)
+        leaf_specs.append((layer, lx, ly, ang, height_norm, (nx, ny)))
+    leaf_specs.sort(key=lambda item: item[0])
+
+    for layer, lx, ly, ang, hnorm, anchor_xy in leaf_specs:
+        l_len = rng.uniform(134, 198) * (0.94 if layer == 0 else 1.0)
+        l_wid = l_len * rng.uniform(0.80, 0.96)
+        dv = rng.randint(-6, 7)
+        if layer == 0:
+            base = (48 + dv, 86 + dv, 30)
+        elif layer == 1:
+            base = (68 + dv + int(hnorm * 10), 118 + dv + int(hnorm * 12), 42)
+        else:
+            base = (94 + dv + int(hnorm * 12), 146 + dv + int(hnorm * 12), 52)
+        r = max(16, min(255, base[0] + tone_shift[0]))
+        g = max(28, min(255, base[1] + tone_shift[1]))
+        b = max(14, min(255, base[2] + tone_shift[2]))
+        col_l = (r, g, b)
+        col_r = (max(0, r - 8), max(0, g - 11), max(0, b - 4))
+        vein = (min(255, r + 24), min(255, g + 26), min(255, b + 12))
+        tilt = (rng.uniform(-0.35, 0.35), rng.uniform(-0.35, 0.35))
+        _draw_poplar_leaf(drgb, da, dn, lx, ly, ang, l_len, l_wid, col_l, col_r, vein, stem_col, tilt, anchor_xy=anchor_xy)
+
+    return _finalize_quadrant(rgb, alpha, norm)
+
+
+def _draw_willow_leaf(drgb, da, dn, bx, by, angle, length, width, col_l, col_r, tilt_xy):
+    ca, sa = math.cos(angle), math.sin(angle)
+    def tf(u, v):
+        return (bx + (-u * width) * sa + (v * length) * ca,
+                by + (u * width) * ca + (v * length) * sa)
+    left_pts = [tf(0.0, 0.0), tf(-0.42, 0.25), tf(-0.48, 0.52), tf(-0.28, 0.78), tf(0.0, 1.0)]
+    right_pts = [tf(0.0, 0.0), tf(0.42, 0.25), tf(0.48, 0.52), tf(0.28, 0.78), tf(0.0, 1.0)]
+    tx, ty = tilt_xy
+    px, py = -sa, ca
+    n_l = _normal_to_rgb_tuple(tx - px * 0.32, ty - py * 0.32, 1.0)
+    n_r = _normal_to_rgb_tuple(tx + px * 0.32, ty + py * 0.32, 1.0)
+    drgb.polygon(left_pts, fill=col_l)
+    drgb.polygon(right_pts, fill=col_r)
+    da.polygon(left_pts + list(reversed(right_pts)), fill=255)
+    dn.polygon(left_pts, fill=n_l)
+    dn.polygon(right_pts, fill=n_r)
+
+
+def _build_willow_quadrant(qi, rng):
+    rgb, alpha, norm, drgb, da, dn = _make_sprig_quadrant_canvas((64, 114, 38))
+    twig_col = (102, 122, 52)
+    if qi in (0, 1):
+        # Top quadrants: Lush Hanging Curtain Tresses (attach at top y=8..30, drape downward)
+        n_strands = 12 if qi == 0 else 10
+        for si in range(n_strands):
+            x0 = 100 + si * (824 / max(1, n_strands - 1)) + rng.uniform(-18, 18)
+            y0 = rng.uniform(6, 26)
+            pts = [(x0, y0)]
+            cx, cy = x0, y0
+            sway_dir = rng.choice([-1.0, 1.0])
+            end_y = rng.uniform(860, 995)
+            segs = 11
+            for s in range(1, segs + 1):
+                frac = s / segs
+                cx = max(88, min(936, cx + sway_dir * rng.uniform(2, 13) + math.sin(frac * math.pi) * rng.uniform(-8, 8)))
+                cy = y0 + frac * (end_y - y0)
+                pts.append((cx, cy))
+            _draw_quad_curve(drgb, da, dn, pts, 7, 3, twig_col)
+
+            n_leaves = 24 if qi == 0 else 22
+            for li in range(n_leaves):
+                u = (li + 0.4) / n_leaves
+                idx = min(len(pts) - 2, int(u * (len(pts) - 1)))
+                lt = u * (len(pts) - 1) - idx
+                lx = pts[idx][0] * (1.0 - lt) + pts[idx + 1][0] * lt
+                ly = pts[idx][1] * (1.0 - lt) + pts[idx + 1][1] * lt
+                side = -1.0 if (li % 2 == 0) else 1.0
+                ang = math.pi * 0.5 + side * rng.uniform(0.28, 0.76)
+                l_len = rng.uniform(100, 152) * (1.0 - 0.16 * u)
+                l_wid = l_len * rng.uniform(0.18, 0.25)
+                layer = (si + li) % 3
+                dv = rng.randint(-6, 8)
+                if layer == 0:
+                    c = (48 + dv, 92 + dv, 32)
+                elif layer == 1:
+                    c = (72 + dv, 126 + dv, 42)
+                else:
+                    c = (102 + dv, 154 + dv, 52)
+                c2 = (max(0, c[0] - 7), max(0, c[1] - 10), max(0, c[2] - 4))
+                tilt = (rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3))
+                _draw_willow_leaf(drgb, da, dn, lx, ly, ang, l_len, l_wid, c, c2, tilt)
+    else:
+        # Bottom quadrants: Upper Arching Crown Shoots strictly inside [125..899] so zero seam bleed
+        n_shoots = 8
+        anchors = []
+        for si in range(n_shoots):
+            ang0 = -math.pi * 0.5 + (si - (n_shoots - 1) * 0.5) * 0.28 + rng.uniform(-0.08, 0.08)
+            pts = [(512.0, 990.0)]
+            cx, cy = 512.0, 990.0
+            for s in range(6):
+                ang_s = ang0 + (0.20 if ang0 > -math.pi * 0.5 else -0.20) * (s * 0.20)
+                step_l = rng.uniform(96, 124)
+                cx = max(145, min(879, cx + math.cos(ang_s) * step_l))
+                cy = max(120, min(940, cy + math.sin(ang_s) * step_l))
+                pts.append((cx, cy))
+                anchors.append((cx, cy, ang_s, s / 5.0))
+                if s >= 1:
+                    anchors.append((0.5 * (pts[-2][0] + cx), 0.5 * (pts[-2][1] + cy), ang_s, s / 5.0))
+            _draw_quad_curve(drgb, da, dn, pts, 11, 4, (94, 108, 48))
+
+        for layer_target in (0, 1, 2):
+            for (ax, ay, aang, frac) in anchors:
+                for side in (-1.0, 1.0):
+                    for rep in range(3):
+                        if (rep + int(abs(ax))) % 3 != layer_target:
+                            continue
+                        ang = aang + side * rng.uniform(0.24, 0.72)
+                        lx = max(145, min(879, ax + math.cos(aang) * rng.uniform(-22, 22)))
+                        ly = max(130, min(915, ay + math.sin(aang) * rng.uniform(-22, 22)))
+                        l_len = rng.uniform(96, 146)
+                        l_wid = l_len * rng.uniform(0.18, 0.26)
+                        dv = rng.randint(-6, 8)
+                        if layer_target == 0:
+                            c = (48 + dv, 92 + dv, 32)
+                        elif layer_target == 1:
+                            c = (74 + dv, 128 + dv, 44)
+                        else:
+                            c = (104 + dv, 156 + dv, 54)
+                        c2 = (max(0, c[0] - 8), max(0, c[1] - 10), max(0, c[2] - 4))
+                        _draw_willow_leaf(drgb, da, dn, lx, ly, ang, l_len, l_wid, c, c2,
+                                          (rng.uniform(-0.32, 0.32), rng.uniform(-0.32, 0.32)))
+
+    return _finalize_quadrant(rgb, alpha, norm)
+
+
+def _build_pine_quadrant(qi, rng):
+    rgb, alpha, norm, drgb, da, dn = _make_sprig_quadrant_canvas((36, 72, 30))
+    bark_col = (114, 74, 50)
+    bud_col = (116, 78, 48)
+
+    rosette_sites = []
+    n_branches = 7 if qi % 2 == 0 else 6
+    for bi in range(n_branches):
+        spread = (bi - (n_branches - 1) * 0.5) * 0.30
+        ang0 = -math.pi * 0.5 + spread + rng.uniform(-0.08, 0.08)
+        pts = [(512.0, 990.0)]
+        cx, cy = 512.0, 990.0
+        for s in range(5):
+            ang_s = ang0 + rng.uniform(-0.18, 0.18)
+            step_l = rng.uniform(106, 138)
+            cx = max(145, min(879, cx + math.cos(ang_s) * step_l))
+            cy = max(155, min(900, cy + math.sin(ang_s) * step_l))
+            pts.append((cx, cy))
+            if s >= 1:
+                rosette_sites.append((cx, cy, ang_s, 0 if s < 3 else (1 if s == 3 else 2)))
+                if s >= 2:
+                    mx, my = 0.5 * (pts[-2][0] + cx), 0.5 * (pts[-2][1] + cy)
+                    rosette_sites.append((mx, my, ang_s, 0 if s == 2 else 1))
+        _draw_quad_curve(drgb, da, dn, pts, 14, 5, bark_col)
+
+    n_extra = 22
+    for ei in range(n_extra):
+        sx, sy, sang, _ = rosette_sites[ei % len(rosette_sites)]
+        ang = sang + rng.uniform(-1.2, 1.2)
+        dist = rng.uniform(28, 76)
+        rx = max(145, min(879, sx + math.cos(ang) * dist))
+        ry = max(150, min(870, sy + math.sin(ang) * dist))
+        layer = 0 if ry > 600 else (1 if ry > 350 else 2)
+        rosette_sites.append((rx, ry, ang, layer))
+
+    rosette_sites.sort(key=lambda r: r[3])
+
+    for rx, ry, rang, layer in rosette_sites:
+        # Tiny muted bud center drawn BEFORE needles so needles naturally overlap it
+        drgb.ellipse([rx - 4.5, ry - 4.5, rx + 4.5, ry + 4.5], fill=bud_col)
+        da.ellipse([rx - 4.5, ry - 4.5, rx + 4.5, ry + 4.5], fill=255)
+        n_needles = rng.randint(24, 34)
+        dv = rng.randint(-4, 6)
+        if layer == 0:
+            n_col = (26 + dv, 56 + dv, 26)
+        elif layer == 1:
+            n_col = (40 + dv, 80 + dv, 34)
+        else:
+            n_col = (58 + dv, 108 + dv, 42)
+        for ni in range(n_needles):
+            na = rang + rng.uniform(-2.45, 2.45)
+            n_len = rng.uniform(76, 138)
+            x1 = rx + math.cos(na) * n_len
+            y1 = ry + math.sin(na) * n_len
+            shift = rng.randint(-5, 7)
+            col_n = (max(8, min(255, n_col[0] + shift)),
+                     max(14, min(255, n_col[1] + shift)),
+                     max(8, min(255, n_col[2] + shift // 2)))
+            nx_n, ny_n = math.cos(na) * 0.45, -math.sin(na) * 0.45
+            n_rgb = _normal_to_rgb_tuple(nx_n, ny_n, 0.90)
+            px, py = -math.sin(na) * 3.8, math.cos(na) * 3.8
+            poly = [(rx - px, ry - py), (rx + px, ry + py), (x1, y1)]
+            drgb.polygon(poly, fill=col_n)
+            da.polygon(poly, fill=255)
+            dn.polygon(poly, fill=n_rgb)
+
+    return _finalize_quadrant(rgb, alpha, norm)
+
+
+def _build_shrub_quadrant(qi, palette, seed_val):
+    rng = random.Random(seed_val)
+    bg = palette[1]
+    rgb, alpha, norm, drgb, da, dn = _make_sprig_quadrant_canvas(bg)
+    stem_col = (74, 58, 42)
+    nodes = []
+    n_stems = 8
+    for si in range(n_stems):
+        ang0 = -math.pi * 0.5 + (si - (n_stems - 1) * 0.5) * 0.25 + rng.uniform(-0.07, 0.07)
+        pts = [(512.0 + rng.uniform(-16, 16), 990.0)]
+        cx, cy = pts[0]
+        for s in range(5):
+            ang_s = ang0 + rng.uniform(-0.22, 0.22)
+            step_l = rng.uniform(96, 134)
+            cx = max(145, min(879, cx + math.cos(ang_s) * step_l))
+            cy = max(150, min(910, cy + math.sin(ang_s) * step_l))
+            pts.append((cx, cy))
+            nodes.append((cx, cy, ang_s))
+            if s >= 1:
+                nodes.append((0.5 * (pts[-2][0] + cx), 0.5 * (pts[-2][1] + cy), ang_s))
+        _draw_quad_curve(drgb, da, dn, pts, 12, 4, stem_col)
+
+    leaves_total = 148 if qi % 2 == 0 else 160
+    specs = []
+    for li in range(leaves_total):
+        nx, ny, nang = nodes[li % len(nodes)]
+        ang = nang + rng.uniform(-1.45, 1.45)
+        dist = rng.uniform(4, 34)
+        lx = max(135, min(889, nx + math.cos(ang) * dist))
+        ly = max(135, min(895, ny + math.sin(ang) * dist))
+        layer = 0 if li < leaves_total * 0.28 else (1 if li < leaves_total * 0.68 else 2)
+        specs.append((layer, lx, ly, ang, (nx, ny)))
+    specs.sort(key=lambda item: item[0])
+
+    for layer, lx, ly, ang, anchor_xy in specs:
+        l_len = rng.uniform(86, 132)
+        l_wid = l_len * rng.uniform(0.58, 0.74)
+        base = palette[layer]
+        dv = rng.randint(-6, 8)
+        col_l = (max(8, min(255, base[0] + dv)),
+                 max(14, min(255, base[1] + dv)),
+                 max(8, min(255, base[2] + dv // 2)))
+        col_r = (max(0, col_l[0] - 8), max(0, col_l[1] - 10), max(0, col_l[2] - 4))
+        vein = (min(255, col_l[0] + 18), min(255, col_l[1] + 20), min(255, col_l[2] + 8))
+        tilt = (rng.uniform(-0.35, 0.35), rng.uniform(-0.35, 0.35))
+        _draw_poplar_leaf(drgb, da, dn, lx, ly, ang, l_len, l_wid, col_l, col_r, vein, stem_col, tilt, anchor_xy=anchor_xy)
+
+    return _finalize_quadrant(rgb, alpha, norm)
+
+
+def _assemble_atlas(quads_rgba, quads_norm, albedo_name, normal_name=None):
+    atlas_rgba = np.zeros((1024, 1024, 4), dtype=np.uint8)
+    atlas_norm = np.zeros((1024, 1024, 3), dtype=np.uint8)
+    offsets = [(0, 0), (0, 512), (512, 0), (512, 512)]
+    for (y0, x0), q_rgba, q_norm in zip(offsets, quads_rgba, quads_norm):
+        atlas_rgba[y0:y0 + 512, x0:x0 + 512] = q_rgba
+        atlas_norm[y0:y0 + 512, x0:x0 + 512] = q_norm
+    save_img(Image.fromarray(atlas_rgba, 'RGBA'), albedo_name)
+    if normal_name is not None:
+        norm_512 = Image.fromarray(atlas_norm, 'RGB').resize((512, 512), Image.Resampling.BILINEAR)
+        save_img(norm_512, normal_name)
+
+
+def generate_foliage_atlases():
+    """Generates 4 species 2x2 botanical sprig atlases (1024x1024 RGBA) and 512x512 normal maps."""
+    import random as _py_random
+
+    # 1. Northern Poplar (杨树)
+    p_rgba, p_norm = [], []
+    for qi in range(4):
+        q_rgba, q_norm = _build_poplar_quadrant(qi, _py_random.Random(3100 + qi))
+        p_rgba.append(q_rgba)
+        p_norm.append(q_norm)
+    _assemble_atlas(p_rgba, p_norm, 'leaf_poplar_atlas.png', 'leaf_poplar_normal.png')
+
+    # 2. Weeping Willow (垂柳)
+    w_rgba, w_norm = [], []
+    for qi in range(4):
+        q_rgba, q_norm = _build_willow_quadrant(qi, _py_random.Random(3200 + qi))
+        w_rgba.append(q_rgba)
+        w_norm.append(q_norm)
+    _assemble_atlas(w_rgba, w_norm, 'leaf_willow_atlas.png', 'leaf_willow_normal.png')
+
+    # 3. Chinese Oil-Pine (油松)
+    pine_rgba, pine_norm = [], []
+    for qi in range(4):
+        q_rgba, q_norm = _build_pine_quadrant(qi, _py_random.Random(3300 + qi))
+        pine_rgba.append(q_rgba)
+        pine_norm.append(q_norm)
+    _assemble_atlas(pine_rgba, pine_norm, 'leaf_pine_atlas.png', 'leaf_pine_normal.png')
+
+    # 4. Green & Golden Shrubs sharing synchronized normal map
+    green_pal = [(36, 72, 26), (56, 106, 38), (84, 134, 48)]
+    gold_pal = [(96, 88, 20), (156, 142, 30), (196, 180, 48)]
+    gs_rgba, gs_norm, ys_rgba, ys_norm = [], [], [], []
+    for qi in range(4):
+        seed_q = 3400 + qi
+        qr, qn = _build_shrub_quadrant(qi, green_pal, seed_q)
+        yr, yn = _build_shrub_quadrant(qi, gold_pal, seed_q)
+        gs_rgba.append(qr)
+        gs_norm.append(qn)
+        ys_rgba.append(yr)
+        ys_norm.append(yn)
+    _assemble_atlas(gs_rgba, gs_norm, 'leaf_shrub_atlas.png', 'leaf_shrub_normal.png')
+    _assemble_atlas(ys_rgba, ys_norm, 'leaf_yshrub_atlas.png', None)
+
+
 def main():
     print('Generating PBR textures into', OUT_DIR)
     generate_hill_mural()
     generate_signs_and_plaques()
     generate_sports_and_ground_textures()
     generate_surfaces()
+    generate_foliage_atlases()
     files = sorted(os.listdir(OUT_DIR))
     print(f'Generated {len(files)} texture PNG files successfully.')
 

@@ -46,6 +46,7 @@ def main():
         scene.cycles.denoiser = enum_items[0]
     else:
         scene.cycles.use_denoising = False
+    scene.cycles.transparent_max_bounces = 24
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = 0.05 if is_qa else 0.025
 

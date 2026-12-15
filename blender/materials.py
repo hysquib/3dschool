@@ -44,13 +44,16 @@ def make_pbr_mat(
     emission_color=None,
     emission_strength=0.0,
     use_backface_culling=False,
+    alpha_clip=False,
+    alpha_threshold=0.42,
+    specular_ior_level=None,
 ):
     if name in bpy.data.materials:
         return bpy.data.materials[name]
 
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
-    mat.use_backface_culling = use_backface_culling
+    mat.use_backface_culling = False if alpha_clip else use_backface_culling
     nt = mat.node_tree
     nt.nodes.clear()
 
@@ -65,11 +68,17 @@ def make_pbr_mat(
     _set_input(bsdf, 'Metallic', metallic)
     _set_input(bsdf, 'IOR', ior)
     _set_input(bsdf, 'Alpha', alpha)
+    if specular_ior_level is not None:
+        _set_input(bsdf, 'Specular IOR Level', specular_ior_level)
     if emission_color is not None and emission_strength > 0.0:
         _set_input(bsdf, 'Emission Color', emission_color)
         _set_input(bsdf, 'Emission Strength', emission_strength)
 
-    if alpha < 0.999:
+    if alpha_clip and albedo_img:
+        mat.blend_method = 'CLIP'
+        mat.shadow_method = 'CLIP'
+        mat.alpha_threshold = alpha_threshold
+    elif alpha < 0.999:
         mat.blend_method = 'BLEND'
         mat.shadow_method = 'NONE' if alpha < 0.45 else 'HASHED'
 
@@ -92,6 +101,8 @@ def make_pbr_mat(
         tex.image = load_image(albedo_img, 'sRGB')
         nt.links.new(vec_socket, tex.inputs['Vector'])
         nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+        if alpha_clip:
+            nt.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
 
     if metal_img:
         mtex = nt.nodes.new('ShaderNodeTexImage')
@@ -352,13 +363,49 @@ def build_material_library():
                 M[mkey] = make_pbr_mat(f'Mat_TowerChar_{ch}', albedo_img=f'tower_char_{ch}.png', roughness=0.72)
 
     # Summer Vegetation & Flowers
-    M['bark_plain'] = make_pbr_mat('Mat_BarkPlain', albedo_img='bark_albedo.png', roughness=0.92)
-    M['bark_whitewash'] = make_pbr_mat('Mat_BarkWhitewash', albedo_img='bark_whitewash_albedo.png', roughness=0.90)
-    M['foliage_poplar'] = make_pbr_mat('Mat_FoliagePoplar', base_color=(0.18, 0.44, 0.14, 1.0), roughness=0.82)
-    M['foliage_willow'] = make_pbr_mat('Mat_FoliageWillow', base_color=(0.24, 0.52, 0.16, 1.0), roughness=0.80)
-    M['foliage_pine'] = make_pbr_mat('Mat_FoliagePine', base_color=(0.09, 0.27, 0.11, 1.0), roughness=0.85)
-    M['foliage_shrub'] = make_pbr_mat('Mat_FoliageShrub', base_color=(0.20, 0.46, 0.15, 1.0), roughness=0.84)
-    M['foliage_shrub_yellow'] = make_pbr_mat('Mat_FoliageShrubYellow', base_color=(0.68, 0.58, 0.12, 1.0), roughness=0.78)
+    M['bark_plain'] = make_pbr_mat(
+        'Mat_BarkPlain', albedo_img='bark_albedo.png', bump_img='bark_bump.png',
+        bump_distance=0.035, roughness=0.92,
+    )
+    M['bark_whitewash'] = make_pbr_mat(
+        'Mat_BarkWhitewash', albedo_img='bark_whitewash_albedo.png', bump_img='bark_bump.png',
+        bump_distance=0.03, roughness=0.88,
+    )
+    M['bark_pine'] = make_pbr_mat(
+        'Mat_BarkPine', albedo_img='bark_pine_albedo.png', bump_img='bark_bump.png',
+        bump_distance=0.04, roughness=0.92,
+    )
+    M['foliage_poplar_card'] = make_pbr_mat(
+        'Mat_FoliagePoplarCard', albedo_img='leaf_poplar_atlas.png', normal_img='leaf_poplar_normal.png',
+        normal_strength=0.65, roughness=0.58, specular_ior_level=0.35, alpha_clip=True, alpha_threshold=0.42,
+    )
+    M['foliage_willow_card'] = make_pbr_mat(
+        'Mat_FoliageWillowCard', albedo_img='leaf_willow_atlas.png', normal_img='leaf_willow_normal.png',
+        normal_strength=0.60, roughness=0.56, specular_ior_level=0.35, alpha_clip=True, alpha_threshold=0.42,
+    )
+    M['foliage_pine_card'] = make_pbr_mat(
+        'Mat_FoliagePineCard', albedo_img='leaf_pine_atlas.png', normal_img='leaf_pine_normal.png',
+        normal_strength=0.70, roughness=0.64, specular_ior_level=0.30, alpha_clip=True, alpha_threshold=0.42,
+    )
+    M['foliage_shrub_card'] = make_pbr_mat(
+        'Mat_FoliageShrubCard', albedo_img='leaf_shrub_atlas.png', normal_img='leaf_shrub_normal.png',
+        normal_strength=0.60, roughness=0.52, specular_ior_level=0.40, alpha_clip=True, alpha_threshold=0.42,
+    )
+    M['foliage_yshrub_card'] = make_pbr_mat(
+        'Mat_FoliageYShrubCard', albedo_img='leaf_yshrub_atlas.png', normal_img='leaf_shrub_normal.png',
+        normal_strength=0.60, roughness=0.54, specular_ior_level=0.38, alpha_clip=True, alpha_threshold=0.42,
+    )
+    # Opaque textured hedge material (used by solid manicured hedges in build_terrain_roads.py)
+    M['foliage_shrub'] = make_pbr_mat(
+        'Mat_FoliageShrub', base_color=(0.14, 0.34, 0.11, 1.0),
+        albedo_img='hedge_foliage_albedo.png', bump_img='hedge_foliage_bump.png',
+        bump_distance=0.03, roughness=0.72, uv_scale=(0.35, 0.35),
+    )
+    # Grounded legacy fallback keys
+    M['foliage_poplar'] = make_pbr_mat('Mat_FoliagePoplar', base_color=(0.11, 0.28, 0.09, 1.0), roughness=0.80)
+    M['foliage_willow'] = make_pbr_mat('Mat_FoliageWillow', base_color=(0.14, 0.33, 0.10, 1.0), roughness=0.78)
+    M['foliage_pine'] = make_pbr_mat('Mat_FoliagePine', base_color=(0.06, 0.18, 0.08, 1.0), roughness=0.84)
+    M['foliage_shrub_yellow'] = make_pbr_mat('Mat_FoliageShrubYellow', base_color=(0.48, 0.41, 0.09, 1.0), roughness=0.76)
     M['cosmos_pink'] = make_pbr_mat('Mat_CosmosPink', base_color=(0.82, 0.34, 0.52, 1.0), roughness=0.72)
     M['cosmos_white'] = make_pbr_mat('Mat_CosmosWhite', base_color=(0.94, 0.92, 0.90, 1.0), roughness=0.72)
     M['flower_red'] = make_pbr_mat('Mat_FlowerRed', base_color=(0.82, 0.18, 0.16, 1.0), roughness=0.75)

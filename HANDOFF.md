@@ -25,23 +25,25 @@
 ## 二、当前完成概况与已落实修改清单（Current Progress & Verified Fixes）
 
 ### 2.1 当前交付成品与验证结果
-版本 `v2.0-summer-3d` 已于本次对话完成构建并验证通过：
+最新版本 **`v2.1-trees-photoreal`** 已在 `v2.0-summer-3d` 基础上完成两大专项精修与导出校验：
+1. **全校树木与灌木高精度建模升级**（`blender/tree_builder.py`）：12 套多变体植物模型（杨树 3、垂柳 2、油松 3、绿/金叶灌木各 2），共 **334 株** 带微倾角实例化分布；4 套 2×2 `1024×1024` Alpha-Clip 叶片图集 + `512×512` 逐叶法线贴图（含 14 像素边缘扩色防黑边）+ 径向天空法线；平行传输弯曲树干（根部 `z=-0.45m`）与白粉杨 `0–1.55m` 涂白树皮；西南绿篱升级为无缝黄杨叶片纹理；Cycles `transparent_max_bounces = 24`；`.glb` 无头重导入校验通过（**509** 对象 / **33** 网格 / **107** 材质 / **64** 贴图 / 5 套双面 `CLIP` 叶片材质）。
+2. **思源湖非破坏性写实光影管线**（`blender/render_siyuan_photoreal.py`）：解析东北东晨光（`sun_elev=24.5°`、`sun_rot=62.0°`）+ 1400m 坝上 Nishita 物理云层、纯介质 `Fresnel (IOR=1.333)` 湖面、叶片 `Translucent` 背光透射、草坪去泛白细节、`z=0.22–0.64m` 湿润岸石水线、波斯菊与浅水芦苇丛及山体岩石置换、合成器空气透视雾与柔光，输出 `SiyuanLake_Photoreal_Cam06.png` 与 `SiyuanLake_Photoreal_Waterfront.png`。
 
 | 产出文件 | 路径 / 发行版位置 | 实测大小与内容指标 |
 |---|---|---|
-| Blender 主工程 | `output/zhangbei_yizhong_summer.blend` | **30 MB**（Blender 4.0.2，已 `pack_all` 内嵌全部 **51 张** PBR/文字贴图与 12 机位） |
-| glTF 2.0 模型 | `output/zhangbei_yizhong_summer.glb` | **45 MB**（`46,748,512` bytes，**496** 节点，**26** 网格原型 / 重导入 **482** 个网格对象，**105** 材质，**51** 贴图，**12** 相机；Blender 无头重导入校验通过，耗时 1.68s） |
-| FBX 通用模型 | `output/zhangbei_yizhong_summer.fbx` | **29 MB**（已嵌入贴图，适配 D5 / UE / Unity / 3ds Max） |
-| 12 视角预览图集 | `renders/Cam_01..04.png` + `renders/qa/Cam_05..12.png` | `Cam_01`–`Cam_04` 为 `1600×900 @ 48 samples` 全高清成图；`Cam_05`–`Cam_12` 为 `800×450 @ 16 samples` 质检成品图 |
+| Blender 主工程 | `output/zhangbei_yizhong_summer.blend` | **35 MB**（Blender 4.0.2，已 `pack_all` 内嵌全部 **64 张** PBR/文字贴图、334 株高精度树木与 12 机位） |
+| glTF 2.0 模型 | `output/zhangbei_yizhong_summer.glb` | **51 MB**（`53,082,428` bytes，**509** 对象，**33** 网格，**107** 材质，**64** 贴图，**12** 相机；Blender 无头重导入校验通过，耗时 1.83s） |
+| FBX 通用模型 | `output/zhangbei_yizhong_summer.fbx` | **34 MB**（已嵌入贴图，适配 D5 / UE / Unity / 3ds Max） |
+| `v2.1` 高清预览图集 | `renders/` & `zhangbei_yizhong_summer_v2.1_previews.zip` | **19 MB**（含 `Cam_01`–`Cam_04`、`Cam_06` 与思源湖 2 张写实光影共 7 张 `1600×900` Cycles 成图） |
 
-**直链下载（`models-v2.0` 分支 & Release 汇总页）**：
-- Release 汇总页：https://github.com/hysquib/3dschool/releases/tag/v2.0-summer-3d
-- `zhangbei_yizhong_summer.blend`（30 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer.blend
-- `zhangbei_yizhong_summer.glb`（45 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer.glb
-- `zhangbei_yizhong_summer.fbx`（29 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer.fbx
-- `zhangbei_yizhong_summer_previews_12views.zip`（17 MB）：https://github.com/hysquib/3dschool/raw/models-v2.0/zhangbei_yizhong_summer_previews_12views.zip
+**直链下载（`models-v2.1` 分支 & Release 汇总页，上一版本 [`v2.0-summer-3d`](https://github.com/hysquib/3dschool/releases/tag/v2.0-summer-3d) 仍保留存档）**：
+- Release 汇总页：https://github.com/hysquib/3dschool/releases/tag/v2.1-trees-photoreal
+- `zhangbei_yizhong_summer.blend`（35 MB）：https://github.com/hysquib/3dschool/raw/models-v2.1/zhangbei_yizhong_summer.blend
+- `zhangbei_yizhong_summer.glb`（51 MB）：https://github.com/hysquib/3dschool/raw/models-v2.1/zhangbei_yizhong_summer.glb
+- `zhangbei_yizhong_summer.fbx`（34 MB）：https://github.com/hysquib/3dschool/raw/models-v2.1/zhangbei_yizhong_summer.fbx
+- `zhangbei_yizhong_summer_v2.1_previews.zip`（19 MB）：https://github.com/hysquib/3dschool/raw/models-v2.1/zhangbei_yizhong_summer_v2.1_previews.zip
 
-> **渲染暂停说明**：全部 12 个视角均已完成 `800×450` Cycles 质检与 4 项修复复查；为响应用户“先交付文件检查、开新对话投喂航拍图继续处理”的指令，高清 `1600×900` 批量渲染在完成 `Cam_01`–`Cam_04` 后已主动暂停，剩余 `Cam_05`–`Cam_12` 的高清成图待下一对话按航拍图精修完毕后统一渲染出全套 12 张 `1600×900`。
+> **渲染暂停说明**：`Cam_01`–`Cam_04` 与 `Cam_06` 已完成新版高精度树木的 `1600×900` Cycles 重渲染，思源湖另含两张非破坏性写实光影预览成图；其余 `Cam_05`、`Cam_07`–`Cam_12` 的 `1600×900` 批量出图待用户提供真实航拍图并精修建筑/景观细节后统一输出全套 12 张高清成品图。
 
 ### 2.2 用户已提需求与 10 项结构修正落实情况
 
@@ -81,17 +83,19 @@
 | 文件 | 核心职责 |
 |---|---|
 | `blender/config.py` | 全局校区边界多边形、思源湖控制点、`SE_PAVILION_POS`、3 面钟楼文字 `CLOCK_TOWER_INSCRIPTIONS`、`get_terrain_height(x,y)` 地形高程、植物防遮挡矩形 |
-| `blender/generate_textures.py` | 生成 51 张高分 PBR 反照率/法线/凹凸/金属度与校园中文标牌 PNG 至 `blender/textures/` |
-| `blender/materials.py` | 构建 106 个 Principled BSDF 材质库（UV 映射、透光玻璃、水波法线、金属穹顶等，兼容 glTF/FBX 导出） |
+| `blender/generate_textures.py` | 生成 64 张高分 PBR 贴图至 `blender/textures/`（含 4 套 2×2 `1024×1024` Alpha 叶片图集、`512×512` 逐叶法线图、树皮/涂白树皮、无缝绿篱、地面、壁画及标牌） |
+| `blender/materials.py` | 构建 107 个 Principled BSDF 材质库（含 `CLIP` 双面 Alpha 裁切枝叶材质、切线法线、透光玻璃、水波法线、金属穹顶等，兼容 glTF/FBX 导出） |
+| `blender/tree_builder.py` | `TreeBMesh` 程序化高精度植物建模（平行传输弯曲锥管树干、12 套杨树/垂柳/油松/灌木变体、弧形 3D 枝叶面片、径向天空自定义法线） |
 | `blender/geo_utils.py` | `BMeshBuilder` 几何构建器、3D 内凹窗墙 `add_recessed_facade`、坡屋顶/老虎窗 `add_pitched_roof`、外楼梯 `add_exterior_staircase`、球形穹顶、中式凉亭 |
-| `blender/build_terrain_roads.py` | 校园外围四条市政道路、路名牌、校内沥青路网、石材广场、西南花坛、西北花园中心圆广场与 6 条辐射弧形园路、校园围栏 |
+| `blender/build_terrain_roads.py` | 校园外围四条市政道路、路名牌、校内沥青路网、石材广场、西南花坛与黄杨绿篱、西北花园中心圆广场与 6 条辐射弧形园路、校园围栏 |
 | `blender/build_gates_clock.py` | 西大门（纪念墙、L 型挑檐、校训影壁、思源水渠）、南大门（双弧花坛、5 孔拱廊、门卫亭、校名墙）、国旗台、34.8m 钟楼 |
 | `blender/build_academic_buildings.py` | 4 栋教学楼（南侧两栋含直通二楼南楼梯、西南栋附"崇慧楼"门廊）、实验楼天文台（银色网格穹顶+北向大楼梯）、学术报告厅（双 V 楼梯）、卓行楼及"校园风采"展板 |
 | `blender/build_living_nw_east.py` | 4 栋蓝顶宿舍楼 + 外侧一层连廊、东北食堂（门廊+横幅+屋顶太阳能阵）、东北体育馆、西北后勤楼、西北花园 `┌` 形玻璃连廊、5 座白色电动车棚 |
 | `blender/build_lake_hill_sports.py` | 思源湖、湖心岛与方亭红桥、南山北坡壁画刻字与长城垛口、东南山顶六角凉亭与石阶、400m 塑胶跑道足球场、10 跨白色张拉膜西看台、6 片篮球场、东南 2 片球场、元中都博物馆及北区公寓 |
-| `blender/build_vegetation_props.py` | 321 株白粉杨/垂柳/油松/灌木实例、33 盏双红旗路灯、湖畔太阳能庭院灯、17 辆小轿车、94 辆电动车 |
-| `blender/build_campus.py` | 主组装脚本：Nishita 夏季晴空与太阳光照 Rig、EEVEE/Cycles 配置、12 机位、纹理打包及 `.blend`/`.glb`/`.fbx` 导出 |
+| `blender/build_vegetation_props.py` | 334 株白粉杨/垂柳/油松/灌木多变体实例、33 盏双红旗路灯、湖畔太阳能庭院灯、17 辆小轿车、94 辆电动车 |
+| `blender/build_campus.py` | 主组装脚本：Nishita 夏季晴空与太阳光照 Rig、EEVEE/Cycles 配置（`transparent_max_bounces = 24`）、12 机位、纹理打包及 `.blend`/`.glb`/`.fbx` 导出 |
 | `blender/render_views.py` | 无头 Cycles 渲染脚本（`--qa` `800×450 @ 16 samples`；`--final` `1600×900 @ 48 samples`；支持 `--cams` 指定前缀分批） |
+| `blender/render_siyuan_photoreal.py` | 思源湖非破坏性写实光影外观开发与渲染脚本（物理晨光与云层、菲涅尔湖面、透光叶片、湿润岸石、波斯菊与芦苇细节，输出 `Cam_06` 与 `Waterfront` 视角） |
 
 ### 3.3 核心建筑与景观坐标速查表
 - **西大门主轴**：`张北第一中学` 纪念墙 `(-218.5, 2)`，门房 `(-198, 2 ± 17.6)`，校训影壁 `(-178, 2)`，中轴思源水渠 `X∈[-166..-50], Y=2`
@@ -107,12 +111,12 @@
 - **体育区与外围地标**：400m 操场 `(334, 40)`、看台 `(273, 42)`、6 篮球场 `(323, 151)`、东南 2 球场 `(191, -105)`、西南练习草坪 `(288, -52)`、元中都博物馆 `(495, 62)`
 
 ### 3.4 12 个预设相机（可在 `build_campus.py` 查看与微调）
-1. `Cam_01_Overview` — 全校鸟瞰（`1600×900` 已出图）
-2. `Cam_02_WestGate_Axis` — 西大门中轴看水渠、钟楼（`开拓的一中`）与天文台（`1600×900` 已出图）
-3. `Cam_03_NW_Garden_Corridor_Sheds` — 西北花园、5 座白车棚、`┌` 玻璃连廊与宿舍外连廊俯瞰（`1600×900` 已出图）
+1. `Cam_01_Overview` — 全校鸟瞰（`1600×900` 已按新版树木重渲染）
+2. `Cam_02_WestGate_Axis` — 西大门中轴看水渠、钟楼（`开拓的一中`）与天文台（`1600×900` 已按新版树木重渲染）
+3. `Cam_03_NW_Garden_Corridor_Sheds` — 西北花园、5 座白车棚、`┌` 玻璃连廊与宿舍外连廊俯瞰（`1600×900` 已按新版树木重渲染）
 4. `Cam_04_ClockTower_SouthStairs` — 南轴看钟楼（`腾飞的一中`）、两栋南教学楼南二楼楼梯与报告厅（`1600×900` 已出图）
 5. `Cam_05_SouthGate_Plaza` — 南大门弧形拱廊、花坛与校名墙正面（QA 图已过）
-6. `Cam_06_SiyuanLake_Mural_HillPavilion` — 思源湖望湖心岛方亭、南山北坡刻字壁画与东南山顶凉亭（QA 图已过）
+6. `Cam_06_SiyuanLake_Mural_HillPavilion` — 思源湖望湖心岛方亭、南山北坡刻字壁画与东南山顶凉亭（`1600×900` 已出图，另附 `SiyuanLake_Photoreal_Cam06` 与 `Waterfront` 写实预览）
 7. `Cam_07_Dorms_OuterCorridor` — 宿舍外侧一层连廊与蓝顶细节（QA 图已过）
 8. `Cam_08_Stadium_Museum` — 操场、10 跨白色看台、3 旗杆台、6 篮球场与元中都博物馆（QA 图已过）
 9. `Cam_09_ReportHall_Zhuoxing` — 学术报告厅双 V 楼梯与卓行楼木格栅扇形牌（QA 图已过）
