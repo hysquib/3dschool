@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Google Colab (A100 / L4 / T4) 3DGS + TSDF rough mesh notebook (v2.1).
+"""Generate the Google Colab (A100 / L4 / T4) 3DGS + TSDF rough mesh notebook (v2.2).
 
 Usage:
     python3 scripts/build_colab_notebook.py
@@ -49,20 +49,20 @@ def make_code_cell(cell_id: str, code: str) -> Dict[str, Any]:
 
 
 INTRO_MD = """
-# 张北一中 全校园 3D 航拍实景重建（v2.1 优化版 · 支持 A100 / L4 / T4）
+# 张北一中 全校园 3D 航拍实景重建（v2.2 优化版 · 支持 A100 / L4 / T4）
 
-本笔记本会自动完成全校园实景三维重建，并把结果存回你的 Google Drive（`MyDrive/3dschool/recon_v2_1/`）：
+本笔记本会自动完成全校园实景三维重建，并把结果存回你的 Google Drive（`MyDrive/3dschool/recon_v2_2/`）：
 1. **自动检测显卡并匹配高精度参数**：优先支持 **A100（40/80 GB）**、**L4（24 GB）**，也能自动兼容免费版 **T4（16 GB）**。
-2. **全校园航拍覆盖优化（v2.1 新增）**：剔除操场密集军训队列片段，补充**空场操场、5 栋蓝顶宿舍+食堂全貌、东北角篮球场**等视角，用同样帧数最大化覆盖全校建筑与角落。
-3. **SAHI 多尺度切片 + Crowd-Closing 人车消融（v2.1 升级）**：使用 `YOLO11x-seg` 做全局 + **3×2 重叠切片扫描**，对西门密集人群/电动车执行闭运算封团与阴影向下延拓，并保守分离阴天天空掩码。
+2. **全校园航拍覆盖优化（v2.2 新增）**：剔除操场密集军训队列片段，补充**空场操场、5 栋蓝顶宿舍+食堂全貌、东北角篮球场**等视角，用同样帧数最大化覆盖全校建筑与角落。
+3. **SAHI 多尺度切片 + Crowd-Closing 人车消融（v2.2 升级）**：使用 `YOLO11x-seg` 做全局 + **3×2 重叠切片扫描**，对西门密集人群/电动车执行闭运算封团与阴影向下延拓，并保守分离阴天天空掩码。
 4. **3DGS 训练**：排除人车和天空，对高残差区域降权。保留未参与外观训练的验证视角。
-5. **校园边界聚焦导出 `.glb` + 正射底图 + 相机覆盖热图（v2.1 新增）**：聚焦张北一中校内紧包围盒输出 Blender Z-up `zhangbei_rough_mesh.glb`、`campus_orthophoto.png` 和 `camera_coverage_topdown.png`，最后自动断开释放 GPU 省计算单元。
+5. **校园边界聚焦导出 `.glb` + 正射底图 + 相机覆盖热图（v2.2 新增）**：聚焦张北一中校内紧包围盒输出 Blender Z-up `zhangbei_rough_mesh.glb`、`campus_orthophoto.png` 和 `camera_coverage_topdown.png`，最后自动断开释放 GPU 省计算单元。
 
 ### 新手 4 步运行法
 1. 确认已用开通 **Google AI Pro**（或 Colab Pro）的账号打开本页面。
 2. 点击顶部菜单 **代码执行程序 → 更改运行时类型 → 硬件加速器选择 `A100 GPU`**（高峰期连不上时选 **`L4 GPU`**）。
 3. 点击顶部 **代码执行程序 → 全部运行（Run all）**，并在第 1 格弹窗点击允许挂载 Google Drive。
-4. 等待跑完后（L4 预计 **30~50 分钟**，默认开启 `AUTO_DISCONNECT=True` 自动断开释放算力点），回到对话回复 **「跑完了」**。
+4. 等待跑完后（默认开启 `AUTO_DISCONNECT=True` 自动断开释放算力点），回到对话回复 **「跑完了」**。
 
 | 显卡档位 | 精选帧数 | COLMAP 特征上限 | 训练长边 | 训练步数 | 网格上限 | 正射底图 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ CELL_01_MD = """
 ## 第 1 步：挂载 Google Drive 并检测 GPU 档位（预计 15 秒）
 > 西门增强默认检查 DJI_0106 第 1–30 帧及 DJI_0109 第 70–82 帧，这是候选范围。可在首格调整 WEST_RANGES。深度过滤可通过 DEPTH_CONSISTENCY 关闭。覆盖图按每个 XY 网格的有效相机数着色，红、橙、黄、绿、蓝分别表示 0、1、2–3、4–7、≥8。不能据此推断立面完整性。
 
-> 说明：默认输出到 `MyDrive/3dschool/recon_v2_1` 以免和旧目录冲突；弹窗请求 Google Drive 授权时点“允许”。
+> 说明：默认输出到 `MyDrive/3dschool/recon_v2_2` 以免和旧目录冲突；弹窗请求 Google Drive 授权时点“允许”。
 """
 
 CELL_01_CODE = r'''
@@ -87,13 +87,15 @@ from pathlib import Path
 import torch
 import time
 RUN_STARTED = time.time()
+FAST_MATCH = True  # @param {type:"boolean"}
+TRY_COLMAP_GPU = True  # @param {type:"boolean"}
 WEST_GATE_ENHANCED_MASK = True  # @param {type:"boolean"}
 DEPTH_CONSISTENCY = True  # @param {type:"boolean"}
 # Candidate ranges only. Narrow these after reviewing the preview.
 WEST_RANGES = {"DJI_0106": [1, 30], "DJI_0109": [70, 82]}
 
 DRIVE_AERIAL_DIR = "/content/drive/MyDrive/张北一中航拍"  # @param {type:"string"}
-DRIVE_OUT_DIR = "/content/drive/MyDrive/3dschool/recon_v2_1"  # @param {type:"string"}
+DRIVE_OUT_DIR = "/content/drive/MyDrive/3dschool/recon_v2_2"  # @param {type:"string"}
 RESUME_FROM_COLMAP_CKPT = True  # @param {type:"boolean"}
 AUTO_DISCONNECT = True  # @param {type:"boolean"}
 
@@ -174,7 +176,9 @@ else:
     }
 
 CONFIG.update({
-    "pipeline_version": "v2.1",
+    "pipeline_version": "v2.2",
+    "colmap_fast_match": FAST_MATCH,
+    "colmap_try_gpu": TRY_COLMAP_GPU,
     "west_ranges": WEST_RANGES if WEST_GATE_ENHANCED_MASK else {},
     "depth_consistency": DEPTH_CONSISTENCY,
     "gpu_name": gpu_name,
@@ -200,7 +204,7 @@ with open(WORK_DIR / "config.json", "w", encoding="utf-8") as f:
 
 print("=" * 60)
 print(f"GPU: {gpu_name} ({vram_gb:.1f} GB VRAM, Compute Capability {cuda_arch})")
-print(f"已自动选择 v2.1 档位: {tier}")
+print(f"已自动选择 v2.2 档位: {tier}")
 print(f"航拍输入目录: {DRIVE_AERIAL_DIR}")
 print(f"Drive 输出目录: {DRIVE_OUT_DIR}")
 print(f"跑完自动断开释放 GPU: {AUTO_DISCONNECT}")
@@ -224,7 +228,7 @@ print("=" * 60)
 
 
 CELL_02_MD = """
-## 第 2 步：安装 COLMAP、gsplat、YOLO 与网格提取依赖（预计 2~4 分钟）
+## 第 2 步：安装 COLMAP、gsplat、YOLO 与网格提取依赖
 > 说明：安装 COLMAP、`gsplat`、`ultralytics`、`open3d` 与 `trimesh`，并自动探测 COLMAP 参数开关（含 `guided_matching` 与 `num_threads`）。
 """
 
@@ -268,19 +272,14 @@ print("4/4 安装 Open3D（避开 0.20.0 ScalableTSDFVolume float32 已知 Bug�
 run_cmd([sys.executable, "-m", "pip", "install", "-q", "open3d>=0.18.0,<0.20.0"])
 
 # Detect COLMAP CLI flag prefixes & supported options dynamically
-feat_help = subprocess.run(
-    ["colmap", "feature_extractor", "--help"],
-    capture_output=True,
-    text=True,
-    check=False,
-).stdout
-match_help = subprocess.run(
-    ["colmap", "exhaustive_matcher", "--help"],
-    capture_output=True,
-    text=True,
-    check=False,
-).stdout
+def colmap_help(command):
+    result = subprocess.run(["colmap", command, "--help"], capture_output=True, text=True)
+    return result.stdout + result.stderr
 
+
+feat_help = colmap_help("feature_extractor")
+match_help = colmap_help("exhaustive_matcher")
+pair_help = colmap_help("matches_importer")
 FEAT_PREFIX = "FeatureExtraction" if "FeatureExtraction.use_gpu" in feat_help else "SiftExtraction"
 MATCH_PREFIX = "FeatureMatching" if "FeatureMatching.use_gpu" in match_help else "SiftMatching"
 HAS_GUIDED_MATCHING = f"{MATCH_PREFIX}.guided_matching" in match_help
@@ -289,6 +288,11 @@ HAS_MATCH_THREADS = f"{MATCH_PREFIX}.num_threads" in match_help
 
 cfg_path = Path("/content/work/config.json")
 CONFIG = json.loads(cfg_path.read_text(encoding="utf-8"))
+CONFIG["colmap_pair_cli"] = all(k in pair_help for k in
+    ("match_list_path", "match_type", MATCH_PREFIX + ".use_gpu"))
+CONFIG["colmap_cuda"] = "with cuda" in colmap_help("help").lower()
+CONFIG["colmap_max_flag"] = ("FeatureExtraction.max_num_features"
+    if "FeatureExtraction.max_num_features" in feat_help else "SiftExtraction.max_num_features")
 CONFIG["colmap_feat_prefix"] = FEAT_PREFIX
 CONFIG["colmap_match_prefix"] = MATCH_PREFIX
 CONFIG["colmap_has_guided_matching"] = HAS_GUIDED_MATCHING
@@ -324,12 +328,12 @@ print("=" * 60)
 
 
 CELL_03_MD = """
-## 第 3 步：全校园航拍精华片段筛选（v2.1 全域配比 + 清晰度择优，预计 1~2 分钟）
+## 第 3 步：全校园航拍精华片段筛选（v2.2 全域配比 + 清晰度择优，预计 1~2 分钟）
 > 说明：去掉了操场军训大队列片段，把有限帧数重新集中到 **正门+主轴+钟塔 (`0106`)、全校园 360° 环拍 (`0108`)、空场操场+思源湖+西北角 (`0109<=82`)、蓝顶宿舍区+食堂+高空全局 (`0138[33..87]`)、东北篮球场 (`0138[98..105]`)、看台近景 (`0142[52..81]`)**。
 """
 
 CELL_03_CODE = r'''
-#@title 3. 智能筛选全校园航拍帧（v2.1 全域清洁片段 + 清晰度择优）
+#@title 3. 智能筛选全校园航拍帧（v2.2 全域清洁片段 + 清晰度择优）
 import json
 import re
 import shutil
@@ -451,7 +455,7 @@ RAW_IMG_ROOT.mkdir(parents=True, exist_ok=True)
 
 quotas = scale_clip_quotas(CURATED_CLIPS, CONFIG["max_frames"])
 manifest = {
-    "pipeline_version": "v2.1",
+    "pipeline_version": "v2.2",
     "tier": CONFIG["tier"],
     "max_frames": CONFIG["max_frames"],
     "colmap_max_edge": CONFIG["colmap_max_edge"],
@@ -505,7 +509,7 @@ if manifest["total_selected"] < 30:
 
 
 CELL_04_MD = """
-## 第 4 步：SAHI 多尺度 YOLO11x 切片人群遮罩 + 天空分离（预计 2~4 分钟）
+## 第 4 步：SAHI 多尺度 YOLO11x 切片人群遮罩 + 天空分离
 > 说明：除整图分割外，每张图还会切为 **3×2 重叠高分辨子块** 批量送入 `YOLO11x-seg` 捕捉远景小人和电动车；再做人群闭运算封团与向下阴影扩张，同时分离阴天平滑天空掩码，并抽样跨片段生成 `mask_preview_grid.jpg`。
 """
 
@@ -870,8 +874,8 @@ print("=" * 60)
 
 
 CELL_05_MD = """
-## 第 5 步：3× 加速 COLMAP 空三重建 + 去畸变 + 二次 SAHI 遮罩（预计 10~18 分钟）
-> 说明：采用 `4096` 特征上限 + 多线程 + Guided Matching 提速；去畸变后再次生成匹配尺寸的 `masks_dyn` 与 `masks_sky` 供训练和删星除杂使用，并将 v2.1 断点打包回 Drive，随后释放 YOLO 显存。
+## 第 5 步：按航段和图像相似度加速 COLMAP 空三重建 + 去畸变 + 二次 SAHI 遮罩
+> 说明：默认 FAST_MATCH 按时间邻帧、段内回环与跨航段 SIFT 相似度配对。注册不足时自动扩大一次，保留覆盖更好的模型。可关闭 FAST_MATCH 使用全配对。仅在 COLMAP 支持 CUDA 时尝试 GPU，失败自动切换 CPU。去畸变后再次生成匹配尺寸的 `masks_dyn` 与 `masks_sky` 供训练和删星除杂使用，并将 v2.2 断点打包回 Drive，随后释放 YOLO 显存。
 """
 
 CELL_05_CODE = r'''
@@ -898,6 +902,68 @@ RESUME_FROM_COLMAP_CKPT = bool(CONFIG.get("resume_from_colmap_ckpt", True))
 
 CKPT_PATH = DRIVE_OUT_DIR / "colmap_undistorted_v2_ckpt.tar.gz"
 UNDIST_DIR = WORK_DIR / "undistorted"
+
+
+import sqlite3
+import time
+
+
+def retrieval_scores(db_path, selected):
+    """Compare orderless local SIFT histograms, without full pairwise matching."""
+    rng = np.random.default_rng(73)
+    projections = rng.standard_normal((128, 32)).astype(np.float32)
+    hist = np.zeros((len(selected), 1024), np.float32)
+    index = {name: i for i, name in enumerate(selected)}
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for name, rows, cols, data in conn.execute(
+                "SELECT name, rows, cols, data FROM images JOIN descriptors USING(image_id)"):
+            if name not in index or not rows or cols != 128:
+                continue
+            desc = np.frombuffer(data, np.uint8).reshape(rows, cols)
+            desc = desc[np.linspace(0, rows-1, min(rows, 1024), dtype=int)].astype(np.float32)
+            desc -= desc.mean(axis=1, keepdims=True)
+            codes = np.packbits((desc @ projections) > 0, axis=1)
+            for j in range(4):
+                hist[index[name], j*256:(j+1)*256] = np.bincount(codes[:,j], minlength=256)
+    finally:
+        conn.close()
+    hist = np.sqrt(hist)
+    hist /= np.maximum(1e-6, np.linalg.norm(hist, axis=1, keepdims=True))
+    hist -= hist.mean(axis=0)
+    hist /= np.maximum(1e-6, np.linalg.norm(hist, axis=1, keepdims=True))
+    return hist @ hist.T
+
+
+def plan_pairs(groups, scores, wide=False):
+    # Input order is the concatenation of manifest time buckets, not lexical filenames.
+    ids = np.repeat(np.arange(len(groups)), groups)
+    n = len(ids)
+    assert scores.shape == (n, n)
+    pairs = set()
+    radius, loops, cross = (15, 6, 20) if wide else (7, 3, 8)
+    for i in range(n):
+        order = np.argsort(-scores[i], kind="stable")
+        same = order[ids[order] == ids[i]]
+        other = order[ids[order] != ids[i]]
+        candidates = list(same[np.abs(same-i) > radius][:loops]) + list(other[:cross])
+        # Include the best bridge into every other segment, even for tiny clips.
+        for group in range(len(groups)):
+            bridge = other[ids[other] == group]
+            if len(bridge):
+                candidates.append(bridge[0])
+        candidates.extend(j for j in range(i+1, min(i+1+radius, n)) if ids[j] == ids[i])
+        pairs.update((min(i,int(j)), max(i,int(j))) for j in candidates)
+    return sorted(pairs)
+
+
+def coverage_quality(names, clips):
+    registered = set(names)
+    ratios = [sum(f["rel_path"] in registered for f in c["frames"]) / len(c["frames"])
+              for c in clips if c["frames"]]
+    total = len(registered) / max(1, sum(len(c["frames"]) for c in clips))
+    weakest = min(ratios, default=0)
+    return (total >= .85 and weakest >= .70, total + .25 * weakest, total, weakest)
 
 
 def _run_colmap(args):
@@ -1001,7 +1067,7 @@ if not selected or len(selected) != selected_manifest["total_selected"]:
     raise ValueError("Invalid selection manifest")
 meta_path = DRIVE_OUT_DIR / "checkpoint_manifest.json"
 signature = {
-    "pipeline_version": "v2.1",
+    "pipeline_version": "v2.2",
     "selection_hash": fingerprint(selected),
     "image_hash": digest_files(WORK_DIR / "images_raw", selected),
     "mask_config_hash": fingerprint([CONFIG["west_ranges"], weights_name,
@@ -1025,6 +1091,8 @@ if RESUME_FROM_COLMAP_CKPT and CKPT_PATH.exists() and meta_path.exists():
             raise ValueError("注册列表不符")
         validate_pairs(UNDIST_DIR, names, cv2.imread)
         model_counts = saved["model_counts"]
+        match_log = saved["match_log"]
+        (DRIVE_OUT_DIR / "matching_stats.json").write_text(json.dumps(match_log, indent=2))
         restored = True
         print("已验证并恢复断点")
     except Exception as exc:
@@ -1043,54 +1111,121 @@ if not restored:
     img_raw = WORK_DIR / "images_raw"
     mask_raw = WORK_DIR / "masks_raw"
 
-    print(f"1/4 COLMAP 带掩码特征提取 (CPU SIFT, max_num_features={MAX_FEATURES})...")
+    start_sfm = time.perf_counter()
+    gpu = CONFIG["colmap_try_gpu"] and CONFIG["colmap_cuda"]
+    match_log = {"cuda_detected": CONFIG["colmap_cuda"], "passes": []}
+    print("COLMAP 尝试 CUDA:", gpu)
+    if "yolo_model" in globals():
+        del yolo_model
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    def run_features_or_match(args, prefix):
+        global gpu
+        flag = f"--{prefix}.use_gpu"
+        if gpu:
+            try:
+                _run_colmap(args + [flag, "1"])
+                return
+            except subprocess.CalledProcessError:
+                gpu = False
+                print("COLMAP CUDA 执行失败，切换 CPU")
+                if args[0] == "feature_extractor":
+                    for suffix in ("", "-wal", "-shm", "-journal"):
+                        Path(str(db_path) + suffix).unlink(missing_ok=True)
+        _run_colmap(args + [flag, "0"])
+
     feat_args = [
-        "feature_extractor",
-        "--database_path", str(db_path),
-        "--image_path", str(img_raw),
-        "--ImageReader.mask_path", str(mask_raw),
+        "feature_extractor", "--database_path", str(db_path),
+        "--image_path", str(img_raw), "--ImageReader.mask_path", str(mask_raw),
         "--ImageReader.camera_model", "SIMPLE_RADIAL",
         "--ImageReader.single_camera_per_folder", "1",
-        f"--{FEAT_PREFIX}.use_gpu", "0",
-        f"--{FEAT_PREFIX}.max_num_features", str(MAX_FEATURES),
+        "--" + CONFIG["colmap_max_flag"], str(MAX_FEATURES),
     ]
     if HAS_FEAT_THREADS:
         feat_args.extend([f"--{FEAT_PREFIX}.num_threads", "-1"])
-    _run_colmap(feat_args)
+    run_features_or_match(feat_args, FEAT_PREFIX)
+    match_log["features_gpu"] = gpu
+    match_log["feature_seconds"] = time.perf_counter() - start_sfm
+    clips = selected_manifest["clips"]
+    groups = [len(c["frames"]) for c in clips]
+    fast = CONFIG["colmap_fast_match"] and CONFIG["colmap_pair_cli"] and not any(
+        any(ch.isspace() for ch in n) for n in selected)
+    scores = retrieval_scores(db_path, selected) if fast else None
+    full = len(selected)*(len(selected)-1)//2
+    best_model = None
+    best_quality = None
+    previous = set()
+    for attempt in range(2):
+        started = time.perf_counter()
+        if fast:
+            planned = set(plan_pairs(groups, scores, wide=bool(attempt)))
+            fresh = sorted(planned - previous)
+            if not fresh:
+                break
+            pair_path = colmap_dir / "pairs.txt"
+            pair_path.write_text("".join(f"{selected[i]} {selected[j]}\n" for i,j in fresh))
+            previous.update(fresh)
+            print(f"匹配第 {attempt+1} 轮，新增 {len(fresh)}，累计 {len(previous)}/{full} 对")
+            options = ["matches_importer", "--match_list_path", str(pair_path), "--match_type", "pairs"]
+        else:
+            print("使用全配对:", full)
+            options = ["exhaustive_matcher"]
+        common = ["--database_path", str(db_path)]
+        if HAS_GUIDED_MATCHING:
+            common += [f"--{MATCH_PREFIX}.guided_matching", "1"]
+        if HAS_MATCH_THREADS:
+            common += [f"--{MATCH_PREFIX}.num_threads", "-1"]
+        try:
+            run_features_or_match(options + common, MATCH_PREFIX)
+        except subprocess.CalledProcessError:
+            if not fast:
+                raise
+            print("自定义配对不兼容，切换全配对")
+            fast = False
+            run_features_or_match(["exhaustive_matcher"] + common, MATCH_PREFIX)
+        matched = time.perf_counter()
+        out = colmap_dir / f"pass_{attempt}"
+        out.mkdir()
+        try:
+            _run_colmap([
+                "mapper",
+                "--database_path", str(db_path),
+                "--image_path", str(img_raw),
+                "--output_path", str(out),
+                "--Mapper.ba_refine_focal_length", "1",
+                "--Mapper.ba_refine_principal_point", "0",
+                "--Mapper.ba_refine_extra_params", "1",
+                "--Mapper.num_threads", "-1",
+            ])
 
-    print("2/4 COLMAP 特征匹配...")
-    match_args = [
-        "exhaustive_matcher",
-        "--database_path", str(db_path),
-        f"--{MATCH_PREFIX}.use_gpu", "0",
-    ]
-    if HAS_GUIDED_MATCHING:
-        match_args.extend([f"--{MATCH_PREFIX}.guided_matching", "1"])
-    if HAS_MATCH_THREADS:
-        match_args.extend([f"--{MATCH_PREFIX}.num_threads", "-1"])
-    _run_colmap(match_args)
-
-    print("3/4 COLMAP 增量空三解算 (Mapper)...")
-    _run_colmap([
-        "mapper",
-        "--database_path", str(db_path),
-        "--image_path", str(img_raw),
-        "--output_path", str(colmap_dir / "sparse"),
-        "--Mapper.ba_refine_focal_length", "1",
-        "--Mapper.ba_refine_principal_point", "0",
-        "--Mapper.ba_refine_extra_params", "1",
-        "--Mapper.num_threads", "-1",
-    ])
-
-    submodels = [
-        d for d in sorted((colmap_dir / "sparse").iterdir())
-        if d.is_dir() and (d / "images.bin").exists()
-    ]
-    if not submodels:
-        raise RuntimeError("COLMAP mapper 未能重建任何稀疏模型！请检查第 3 步航拍帧重叠度。")
-    model_counts = {d.name: _count_bin_records(d)[1] for d in submodels}
-    best_model = max(submodels, key=lambda d: model_counts[d.name])
-    print(f"选择最大稀疏子模型: {best_model}")
+        except subprocess.CalledProcessError:
+            if not fast and best_model is None:
+                raise
+            print("本轮 Mapper 未完成，检查可用模型")
+            candidates = []
+        else:
+            candidates = [d for d in sorted(out.iterdir()) if (d / "images.bin").exists()]
+        counts = {}
+        for model in candidates:
+            registered = list(registered_names(model / "images.bin"))
+            counts[model.name] = len(registered)
+            quality = coverage_quality(registered, clips)
+            if best_quality is None or quality > best_quality:
+                best_model, best_quality, model_counts = model, quality, counts
+        match_log["passes"].append({"pairs_cumulative": len(previous) if fast else full,
+            "all_pairs": full, "matching_s": matched-started, "mapping_s": time.perf_counter()-matched,
+            "gpu": gpu, "registered": counts, "best_quality": best_quality})
+        (DRIVE_OUT_DIR / "matching_stats.json").write_text(json.dumps(match_log, indent=2))
+        if not fast or (best_quality and best_quality[0]):
+            break
+        if attempt == 0:
+            print("注册率不足，保留已有匹配并扩大搜索一次")
+    if best_model is None:
+        raise RuntimeError("未能重建稀疏模型，请关闭 FAST_MATCH 再运行")
+    if not best_quality[0]:
+        print("警告：覆盖仍低于建议值，请检查各航段注册率。下一次可关闭 FAST_MATCH。")
+    print("选择模型", best_model, "总注册率和最低航段注册率", best_quality[2:])
 
     print("4/4 COLMAP 图像去畸变...")
     _run_colmap([
@@ -1119,7 +1254,7 @@ if not restored:
     if not names or not set(names) <= set(selected):
         raise ValueError("注册图像与选帧不符")
     validate_pairs(UNDIST_DIR, names, cv2.imread)
-    print("打包 COLMAP v2.1 断点备份到 Google Drive...")
+    print("打包 COLMAP v2.2 断点备份到 Google Drive...")
     tmp_ckpt = WORK_DIR / "colmap_undistorted_v2_ckpt.tar.gz"
     with tarfile.open(tmp_ckpt, "w:gz") as tar:
         for sub in ("sparse", "images", "masks_dyn", "masks_sky"):
@@ -1129,7 +1264,7 @@ if not restored:
     shutil.copy2(tmp_ckpt, CKPT_PATH)
     meta_path.write_text(json.dumps({**signature, "complete": True,
         "sha256": archive_hash(tmp_ckpt), "registered_images": len(names),
-        "model_counts": model_counts}, indent=2))
+        "model_counts": model_counts, "match_log": match_log}, indent=2))
     tmp_ckpt.unlink(missing_ok=True)
 
 # Free YOLO VRAM before gsplat training
@@ -1149,8 +1284,9 @@ for c in selected_manifest["clips"]:
     segments[key] = {"registered": count, "selected": len(c["frames"]),
                      "ratio": count / max(1, len(c["frames"]))}
 stats = {
-    "pipeline_version": "v2.1",
+    "pipeline_version": "v2.2",
     "segments": segments,
+    "matching": match_log,
     "model_counts": model_counts,
     "median_point_error_px": median_error(sparse_dir / "points3D.bin"),
     "total_selected_images": total_selected,
@@ -1175,7 +1311,7 @@ print("=" * 60)
 
 
 CELL_06_MD = """
-## 第 6 步：静态人群双层抑噪 + 轻量路面先验 `gsplat` 3DGS 训练（预计 15~25 分钟）
+## 第 6 步：静态人群双层抑噪 + 遮罩加权 `gsplat` 3DGS 训练
 > 训练时排除天空和人车。缺少地面标注时禁用 Telea，完全遮挡区域留待 Blender 修复。
 """
 
@@ -1762,7 +1898,7 @@ print("=" * 60)
 
 
 CELL_07_MD = """
-## 第 7 步：RANSAC 调平 + 校园聚焦粗模 `.glb`（Z-up）+ 正射底图 & 覆盖热图（预计 3~8 分钟）
+## 第 7 步：RANSAC 调平 + 校园聚焦粗模 `.glb`（Z-up）+ 正射底图 & 覆盖热图
 > 说明：先用 RANSAC 将地面调平到 `Z=0`；再结合**调平后的稀疏点与相机轨迹紧包围盒**将 TSDF 体素与正射视野精准聚焦在张北一中校内（剔除远方城景、天空和行人），导出 `zhangbei_rough_mesh.glb`、`campus_orthophoto.png` 以及相机俯视覆盖图 `camera_coverage_topdown.png`。
 """
 
@@ -1999,7 +2135,7 @@ ymin, ymax = cy_w - 0.5 * campus_span, cy_w + 0.5 * campus_span
 
 (DRIVE_OUT_DIR / "scene_transform.json").write_text(
     json.dumps({
-        "pipeline_version": "v2.1",
+        "pipeline_version": "v2.2",
         "norm_info": ckpt["norm_info"],
         "ground_normal_before_level": n_ground.tolist(),
         "R_level": R_level.tolist(),
@@ -2401,11 +2537,11 @@ print(f"相机覆盖俯视图完成: {cov_path.name}")
 
 CELL_08_MD = """
 ## 第 8 步：验证 Drive 产出文件 & 自动断开释放 GPU（省算力点）
-> 说明：刷新并核验所有 v2.1 关键结果均已安全写入 Google Drive 后，等待 15 秒完成云端同步并自动断开释放 GPU，避免空挂浪费计算单元。
+> 说明：刷新并核验所有 v2.2 关键结果均已安全写入 Google Drive 后，等待 15 秒完成云端同步并自动断开释放 GPU，避免空挂浪费计算单元。
 """
 
 CELL_08_CODE = r'''
-#@title 8. 验证 Drive v2.1 产出文件并自动断开释放 GPU
+#@title 8. 验证 Drive v2.2 产出文件并自动断开释放 GPU
 import json
 import os
 import time
@@ -2432,7 +2568,7 @@ required_files = [
 ]
 
 print("=" * 68)
-print(f"Google Drive v2.1 输出清单: {DRIVE_OUT_DIR}")
+print(f"Google Drive v2.2 输出清单: {DRIVE_OUT_DIR}")
 print("-" * 68)
 all_files = sorted([p for p in DRIVE_OUT_DIR.iterdir() if p.is_file()])
 for p in all_files:

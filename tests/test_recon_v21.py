@@ -100,3 +100,26 @@ class TestCampus(unittest.TestCase):
         self.assertEqual(grid[0,9],1)
         with self.assertRaises(ValueError):
             ortho_pixel_to_xy([0,0],dict(b,projection_type="perspective_approx"))
+
+    def test_fast_match(self):
+        groups = [95,135,68,42,8,12]
+        rng = np.random.default_rng(99)
+        feats = rng.standard_normal((360,32))
+        scores = feats @ feats.T
+        pairs = plan_pairs(groups,scores)
+        self.assertLess(len(pairs), 7200)
+        self.assertTrue(set(pairs) <= set(plan_pairs(groups,scores,True)))
+        self.assertTrue(all(0 <= i < j < 360 for i,j in pairs))
+        self.assertEqual(len(set(pairs)),len(pairs))
+        offsets = np.cumsum([0]+groups)
+        for a,b in zip(offsets,offsets[1:]):
+            for i in range(a,b-1):
+                self.assertIn((i,i+1),pairs)
+            self.assertTrue(any(a <= i < b <= j or i < a <= j < b for i,j in pairs))
+
+    def test_registration_gate(self):
+        clips = [{"frames":[{"rel_path": k} for k in range(a,b)]}
+                 for a,b in [(0,90),(90,100)]]
+        self.assertFalse(coverage_quality(range(90),clips)[0])
+        self.assertTrue(coverage_quality(range(97),clips)[0])
+        self.assertFalse(coverage_quality([],clips)[0])
