@@ -1,4 +1,5 @@
 """Run from the repository root with python -m unittest discover -s tests."""
+import os, sys, time, shutil, sqlite3, subprocess, zipfile
 import ast
 import hashlib
 import json
@@ -123,3 +124,54 @@ class TestCampus(unittest.TestCase):
         self.assertFalse(coverage_quality(range(90),clips)[0])
         self.assertTrue(coverage_quality(range(97),clips)[0])
         self.assertFalse(coverage_quality([],clips)[0])
+
+    def test_rotation_and_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            db = r / "db"
+            con = sqlite3.connect(db)
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("CREATE TABLE pairs (i INT)")
+            for n in range(3):
+                con.execute("INSERT INTO pairs VALUES (?)", (n,))
+                con.commit()
+                save_db(db,r,"run",{(0,i+1) for i in range(n+1)},n)
+            con.close()
+            dst = r / "copy"
+            self.assertEqual(load_db(dst,r,"run")[0],2)
+            (r / "sfm_0.db").write_bytes(b"interrupted")
+            self.assertEqual(load_db(dst,r,"run"),(1,{(0,1),(0,2)}))
+            with sqlite3.connect(dst) as restored:
+                self.assertEqual(restored.execute("select count(*) from pairs").fetchone()[0],2)
+            self.assertEqual(load_db(dst,r,"changed")[0],-1)
+
+    def test_monitor(self):
+        global WORK_DIR, DRIVE_OUT_DIR, sfm_clock, run_id, batch_info, raw_file, log_file
+        with tempfile.TemporaryDirectory() as tmp:
+            WORK_DIR = DRIVE_OUT_DIR = Path(tmp)
+            sfm_clock, run_id, batch_info = time.monotonic(), "test", {"done":512}
+            raw_file, log_file = WORK_DIR/"out", WORK_DIR/"events"
+            with self.assertRaises(subprocess.CalledProcessError):
+                watch_command([sys.executable,"-c","raise ValueError('simulated failure')"],"test")
+            self.assertIn("simulated failure",raw_file.read_text())
+            self.assertEqual(json.loads((WORK_DIR/"progress.json").read_text())["returncode"],1)
+            with self.assertRaises(TimeoutError):
+                watch_command([sys.executable,"-c","import time; time.sleep(5)"],"hang",.05,0)
+            self.assertIn('"done": 512',log_file.read_text())
+
+    def test_mask_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = Path(tmp)
+            out = r / "drive"
+            out.mkdir()
+            mask = r / "masks_raw/flight/01.jpg.png"
+            mask.parent.mkdir(parents=True)
+            mask.write_bytes(b"cached")
+            args = (r,out,["flight/01.jpg"])
+            raw_mask_cache(*args,"v1",False)
+            mask.unlink()
+            self.assertFalse(raw_mask_cache(*args,"v2",True))
+            self.assertTrue(raw_mask_cache(*args,"v1",True))
+            self.assertEqual(mask.read_bytes(),b"cached")
+            (out/"raw_masks.zip").write_bytes(b"partial")
+            self.assertFalse(raw_mask_cache(*args,"v1",True))
