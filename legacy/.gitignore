@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+output/*.blend
+output/*.blend1
+output/*.glb
+output/*.fbx
+renders/qa/
+__pycache__/
+blender/__pycache__/
