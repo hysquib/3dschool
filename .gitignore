@@ -8,3 +8,11 @@ output/*.fbx
 renders/qa/
 __pycache__/
 blender/__pycache__/
+
+# Keep reconstruction data and generated models outside Git.
+rounds/*/output/
+rounds/*/inputs/
+rounds/*/cache/
+rounds/*/*.blend*
+rounds/*/*.glb
+rounds/*/*.ply

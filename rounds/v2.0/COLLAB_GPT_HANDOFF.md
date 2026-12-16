@@ -1,7 +1,7 @@
 # Antigravity × GPT Plus 双 AI 协同开发交接文档（张北一中 3D 校园重建）
 
 > **文档定位**：本文档专门用于 **Antigravity** 与 **GPT Plus**（含 Codex / GitHub 联动或网页对话协同）共同推进「张北县第一中学（新校区）盛夏实景 3D 校园」建模项目。  
-> **与 `HANDOFF.md` 的关系**：[`HANDOFF.md`](./HANDOFF.md) 记录的是 Blender 4.0.2 程序化校园工程（`v2.1-trees-photoreal`）的建筑坐标、材质与渲染细节；本文档聚焦 **Colab 实景三维重建 + 双 AI 分工协同协议 + 待攻关算法议题 + 工程红线**。
+> **与 `HANDOFF.md` 的关系**：[`HANDOFF.md`](../../legacy/HANDOFF.md) 记录的是 Blender 4.0.2 程序化校园工程（`v2.1-trees-photoreal`）的建筑坐标、材质与渲染细节；本文档聚焦 **Colab 实景三维重建 + 双 AI 分工协同协议 + 待攻关算法议题 + 工程红线**。
 
 ---
 
